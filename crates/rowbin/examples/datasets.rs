@@ -47,6 +47,23 @@ fn measure(path: &Path, engine: &str, n: u64) -> Result<()> {
     let ext = path.extension().and_then(|s| s.to_str());
     let mut report = json!({"engine":engine,"rows":n,"file":ext,"first80_ms":open,"group_ms":times[1],
         "main_peak_MiB":peak_mib(libc::RUSAGE_SELF)?,"worker_peak_MiB":peak_mib(libc::RUSAGE_CHILDREN)?});
+    if engine == "duckdb" {
+        let rt = tokio::runtime::Runtime::new()?;
+        let service = rowbin::jobs::Runtime::new(store.clone());
+        let start = Instant::now();
+        let receipt = rt.block_on(service.dispatch(json!({
+            "op":"datasetCalculation", "path":path, "sum":"units",
+            "search":"North", "section":"included", "limit":50
+        })))?;
+        ensure!(
+            receipt["counts"]["included"] == n / 4 && receipt["counts"]["filtered"] == 3 * n / 4
+        );
+        ensure!(receipt["items"].as_array().unwrap().len() == 50 && receipt["hasMore"] == true);
+        ensure!(receipt["value"].as_f64() == Some((n / 4 * 25) as f64));
+        report["calculation_ms"] = json!(start.elapsed().as_millis());
+        report["worker_peak_MiB"] = json!(peak_mib(libc::RUSAGE_CHILDREN)?);
+        report["main_peak_MiB"] = json!(peak_mib(libc::RUSAGE_SELF)?);
+    }
     // Check that a full export stays ordered and readable well beyond the
     // preview and editable-file limits. Keep it outside the query measurements.
     if n == 10_000_000 && ext == Some("csv") && engine == "duckdb" {

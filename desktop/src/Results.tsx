@@ -7,7 +7,15 @@ import { exportDataset } from "./datasets";
 import { IconButton, Modal } from "./ui";
 import type { ReviewAction, Workbench } from "./workbench";
 
-export function DataTable({ columns, rows }: { columns: string[]; rows: Row[] }) {
+export function DataTable({
+  columns,
+  rows,
+  inspect,
+}: {
+  columns: string[];
+  rows: Row[];
+  inspect?: (row: number, series: number) => void;
+}) {
   const [page, goto] = useState(0);
   const size = 50;
   const max = Math.max(0, Math.ceil(rows.length / size) - 1);
@@ -27,7 +35,22 @@ export function DataTable({ columns, rows }: { columns: string[]; rows: Row[] })
             {rows.slice(offset, offset + size).map((row, i) => (
               <tr key={i}>
                 {row.map((cell, j) => (
-                  <td key={j}>{cell === null ? <em>NULL</em> : String(cell)}</td>
+                  <td key={j}>
+                    {inspect && j > 0 ? (
+                      <button
+                        type="button"
+                        title="Show calculation"
+                        className="calc-value"
+                        onClick={() => inspect(offset + i, j - 1)}
+                      >
+                        {cell === null ? "—" : String(cell)}
+                      </button>
+                    ) : cell === null ? (
+                      <em>NULL</em>
+                    ) : (
+                      String(cell)
+                    )}
+                  </td>
                 ))}
               </tr>
             ))}
@@ -159,10 +182,20 @@ export function Result({
       {grid}
       <details>
         <summary>Query and sources</summary>
+        <p>
+          SQL results have no verified mapping to individual input rows. Check the query and source
+          versions.
+        </p>
         <pre>{result.sql}</pre>
         {result.sources.map((s) => (
           <p key={s.alias}>
             <code>{s.alias}</code> · {s.file} · {s.rows} {s.rows === 1 ? "row" : "rows"}
+            {s.revision && (
+              <>
+                {" "}
+                · Revision <code title={s.revision}>{s.revision.slice(0, 10)}</code>
+              </>
+            )}
           </p>
         ))}
       </details>

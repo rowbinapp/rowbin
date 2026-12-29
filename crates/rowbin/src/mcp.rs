@@ -95,6 +95,12 @@ pub(crate) fn catalog() -> Vec<Tool> {
             &["path"],
         ),
         tool(
+            "rowbin_dataset_calculation",
+            "Count rows or sum a numeric column in a CSV, TSV or Parquet file. Use search to match a view and revision for stable paging.",
+            json!({"path":string,"revision":string,"search":string,"sum":string,"limit":num,"offset":num,"section":string}),
+            &["path"],
+        ),
+        tool(
             "rowbin_version_diff",
             "Compare two versions or omit to for the current working copy.",
             json!({"path":string,"from":string,"to":string,"offset":num,"limit":num}),
@@ -195,6 +201,12 @@ pub(crate) fn project_catalog() -> Vec<Tool> {
             &["file", "revision", "part"],
         ),
         tool(
+            "rowbin_project_calculation",
+            "Inspect the count of matching records or sum a numeric field by ID. Use view for a saved view, group and category for one group. Return reviewLink to the user.",
+            json!({"view":s,"value":s,"filter":s,"kind":s,"group":s,"category":s,"offset":n,"limit":n,"section":s,"projectVersion":n,"epoch":n}),
+            &[],
+        ),
+        tool(
             "rowbin_project_records",
             "Read the register with per-field evidence and review state. Only cell.value has been approved. Use a view ID or a file ID to narrow scope.",
             json!({"file":s,"view":s,"filter":s,"status":s,"kind":s,"review":{"type":"boolean"},"limit":n,"offset":n}),
@@ -272,6 +284,7 @@ impl Access {
                 p["op"] = json!("project");
                 p["action"] = json!(match op {
                     "project" => "scope",
+                    "project_calculation" => "calculation",
                     "project_records" => "records",
                     "project_search" => "search",
                     "project_passage" => "passage",
@@ -351,6 +364,10 @@ pub(crate) fn file_request(root: &Path, op: &str, mut p: Value, has_path: bool) 
             p["mode"] = json!("pdfExport");
             p["origin"] = json!(root);
             "start"
+        }
+        "dataset_calculation" => {
+            p["origin"] = json!(root);
+            "datasetCalculation"
         }
         "version_diff" => "versionDiff",
         "ask" | "enrich" | "ocr" | "version_restore" | "replace_original" => {

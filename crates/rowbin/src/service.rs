@@ -32,6 +32,8 @@ impl Runtime {
                 store
                     .snapshot_with(&crate::store::request_path(&body)?, &stop)?
                     .inspect_with(&body, &stop)
+            } else if body["op"] == "datasetCalculation" {
+                crate::calculation::dataset(&store, &body, &stop)
             } else if body["op"] == "chart" {
                 crate::charts::dispatch_with(&store, &body, &stop)
             } else {
@@ -60,7 +62,7 @@ impl Runtime {
                 }
                 Ok(json!(true))
             }
-            "inspect" | "query" | "datasetExport" | "chart" => {
+            "inspect" | "query" | "datasetExport" | "datasetCalculation" | "chart" => {
                 self.analyze(body, CancellationToken::new()).await
             }
             "pdfChunk" => self.exports.chunk(&body),
@@ -119,7 +121,7 @@ async fn respond(mut stream: UnixStream, state: Runtime) -> Result<()> {
     let body = envelope["body"].take();
     let result = if matches!(
         body["op"].as_str(),
-        Some("inspect" | "query" | "datasetExport" | "chart")
+        Some("inspect" | "query" | "datasetExport" | "datasetCalculation" | "chart")
     ) && !crate::pdf::has_pdf(&body)
     {
         // The CLI owns this one-request socket. Ctrl-C must stop the worker

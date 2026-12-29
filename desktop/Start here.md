@@ -9,14 +9,16 @@ is unsigned.
 
 1. Choose **Continue offline** and open `Examples/Sales.csv`.
 2. Press **⌘J** and choose **Create chart**. Use **Quarter** as the category,
-   **Revenue** as the value and **Sum** for aggregation. Q1 should be 62,750.
+   **Revenue** as the value and **Sum** for aggregation. Choose **Show calculation**
+   for Q1. The three months add up to 62,750. Click February to open B3.
 3. Choose **Home → New project** and select `Examples/Invoices`. Search for
    `printer paper` with **⌘K** and open the result in `Cedar.txt`.
 
 ## Explore a dataset
 
 Open `Examples/Orders.parquet` and filter for `North`. Select the statistics
-icon next to **Revenue** to see missing values across all 3,012 matching orders.
+icon next to **Revenue**, then **Sum**. Of the 3,012 matching orders, 2,409
+contribute to the sum and 603 have missing amounts. Select an entry to open its row.
 Click **Create chart** to compare totals, or **Export CSV** to save all matching
 rows to a new file. Large CSV and TSV files open in the same read-only viewer.
 
@@ -38,6 +40,7 @@ Run these commands from the folder containing this guide and the portable app.
 ```sh
 ./rowbin --version
 ./rowbin inspect Examples/Sales.csv
+./rowbin dataset calculation Examples/Orders.parquet --search North --sum Revenue --limit 5
 ./rowbin query --file Examples/Sales.csv "SELECT Quarter, SUM(Revenue) FROM data GROUP BY Quarter"
 ```
 

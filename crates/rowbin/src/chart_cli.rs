@@ -182,6 +182,17 @@ impl Existing {
 }
 #[derive(Subcommand)]
 pub enum Chart {
+    /// Inspect the source rows of a saved or draft count or sum.
+    Calculation {
+        #[command(flatten)]
+        chart: Existing,
+        #[arg(long)]
+        category: String,
+        #[arg(long)]
+        series: Option<String>,
+        #[command(flatten)]
+        page: EvidencePage,
+    },
     /// Compute data without saving a chart.
     Preview(Plot),
     /// Save a chart to the local library.
@@ -237,6 +248,17 @@ impl Chart {
         let mut p = match self {
             Self::Preview(a) | Self::Create(a) => {
                 json!({"action":if matches!(self,Self::Preview(_)){"preview"}else{"create"},"source":a.source.params()?,"spec":a.style.params()})
+            }
+            Self::Calculation {
+                chart,
+                category,
+                series,
+                page,
+            } => {
+                let mut v = page.apply(chart.params("calculation"));
+                v["category"] = json!(category);
+                v["series"] = json!(series);
+                v
             }
             Self::List { status } => json!({"action":"list","status":status}),
             Self::Show { id } => json!({"action":"get","id":id}),

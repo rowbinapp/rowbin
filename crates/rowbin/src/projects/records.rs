@@ -164,7 +164,7 @@ fn compare(a: &Value, b: &Value) -> Ordering {
         _ => text(a).to_lowercase().cmp(&text(b).to_lowercase()),
     }
 }
-fn matches_filter(row: &Value, f: &Value) -> bool {
+pub(super) fn matches_filter(row: &Value, f: &Value) -> bool {
     let field = f["field"].as_str().unwrap();
     let value = column(row, field);
     let rhs = &f["value"];
@@ -208,7 +208,7 @@ pub(super) fn view(proj: &Project, p: &Value) -> Result<Value> {
     page::view(&selection, proj.fields())?;
     Ok(selection)
 }
-fn rows(store: &Store, proj: &Project, p: &Value, view: &Value) -> Result<Vec<Value>> {
+pub(super) fn unfiltered(store: &Store, proj: &Project, p: &Value) -> Result<Vec<Value>> {
     let one = p["file"].as_str();
     let mut result = vec![];
     {
@@ -320,6 +320,13 @@ fn rows(store: &Store, proj: &Project, p: &Value, view: &Value) -> Result<Vec<Va
         }
         row["status"] = json!(row_status(row));
     }
+    Ok(result)
+}
+
+fn rows(store: &Store, proj: &Project, p: &Value, view: &Value) -> Result<Vec<Value>> {
+    Ok(select_rows(unfiltered(store, proj, p)?, p, view))
+}
+fn select_rows(mut result: Vec<Value>, p: &Value, view: &Value) -> Vec<Value> {
     let query = p["filter"].as_str().unwrap_or("").to_lowercase();
     result.retain(|r| {
         (p["review"] != true || r["status"] != "ready")
@@ -344,14 +351,56 @@ fn rows(store: &Store, proj: &Project, p: &Value, view: &Value) -> Result<Vec<Va
             })
         }
     }
-    Ok(result)
+    result
 }
 pub(super) fn read(store: &Store, proj: &Project, p: &Value) -> Result<Value> {
     let v = view(proj, p)?;
     let limit = p["limit"].as_u64().unwrap_or(100).clamp(1, 500) as usize;
     let offset = p["offset"].as_u64().unwrap_or(0).min(50000) as usize;
-    let all = rows(store, proj, p, &v)?;
+    let records = unfiltered(store, proj, p)?;
+    let mut sums = json!({});
+    let mut pending_sums = json!({});
+    let mut pending = 0;
+    if p["summaries"] == true {
+        let filter = p["filter"].as_str().unwrap_or_default().to_lowercase();
+        let fields: Vec<_> = proj
+            .fields()
+            .iter()
+            .filter(|f| matches!(f["type"].as_str(), Some("number" | "currency")))
+            .collect();
+        let mut included = vec![BTreeMap::<String, f64>::new(); fields.len()];
+        let mut excluded = included.clone();
+        for row in &records {
+            let (section, _, _) = calculation::issue(proj, row, &v["filters"], &filter, &p["kind"]);
+            if section == "filtered" {
+                continue;
+            }
+            let review = section == "review";
+            pending += usize::from(review);
+            if row["state"] == "missing" {
+                continue;
+            }
+            let amounts = if review { &mut excluded } else { &mut included };
+            for (field, units) in fields.iter().zip(amounts) {
+                if let Some(n) = column(row, required(field, "id")?).as_f64() {
+                    let code = calculation::currency(field, row).unwrap_or_default();
+                    if code != "Unknown" {
+                        let total = units.entry(code).or_default();
+                        *total += n;
+                        ensure!(total.is_finite(), "Calculation exceeds numeric range");
+                    }
+                }
+            }
+        }
+        for (i, f) in fields.iter().enumerate() {
+            let key = required(f, "id")?;
+            sums[key] = json!(included[i]);
+            pending_sums[key] = json!(excluded[i]);
+        }
+    }
+    let all = select_rows(records, p, &v);
     let total = all.len();
+    let count = all.iter().filter(|r| r["state"] != "missing").count();
     let mut items = vec![];
     let mut bytes = 0usize;
     for mut row in all.into_iter().skip(offset).take(limit) {
@@ -382,7 +431,7 @@ pub(super) fn read(store: &Store, proj: &Project, p: &Value) -> Result<Value> {
         items.push(row)
     }
     Ok(
-        json!({"items":items,"view":v,"total":total,"offset":offset,"fields":proj.fields(),"epoch":proj.epoch,"version":proj.version}),
+        json!({"sums":sums,"pendingSums":pending_sums,"pending":pending,"count":count,"items":items,"view":v,"total":total,"offset":offset,"fields":proj.fields(),"epoch":proj.epoch,"version":proj.version}),
     )
 }
 pub(super) fn chart(store: &Store, proj: &Project, p: &Value) -> Result<Value> {
@@ -402,7 +451,25 @@ pub(super) fn chart(store: &Store, proj: &Project, p: &Value) -> Result<Value> {
         );
     }
     let mut values = BTreeMap::<String, f64>::new();
+    let mut currencies = HashSet::new();
     for row in rows(store, proj, p, &view(proj, p)?)? {
+        if row["state"] == "missing" {
+            continue;
+        }
+        if let Some(id) = field
+            && !column(&row, id).is_null()
+            && let Some(code) = calculation::currency(get_field(proj, id)?, &row)
+        {
+            ensure!(
+                code != "Unknown",
+                "Resolve missing currencies before plotting this sum."
+            );
+            currencies.insert(code);
+            ensure!(
+                currencies.len() == 1 || get_field(proj, id)?["currencyField"] == group,
+                "Group by currency or filter to one currency before plotting."
+            );
+        }
         let mut k = text(column(&row, group));
         if k.is_empty() {
             k = "Unassigned".to_string()
@@ -607,7 +674,7 @@ fn refresh_links(
     Ok(())
 }
 
-fn get_field<'a>(proj: &'a Project, id: &str) -> Result<&'a Value> {
+pub(super) fn get_field<'a>(proj: &'a Project, id: &str) -> Result<&'a Value> {
     proj.fields()
         .iter()
         .find(|f| f["id"] == id)

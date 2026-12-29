@@ -18,6 +18,7 @@ impl Input {
                     rows: serde_json::from_value(summary["rows"].take())?,
                 };
                 let mut out = table.plot_rows(&summary["spec"], true)?;
+                out["groups"] = summary["groups"].take();
                 out["columns"] = summary["sources"][0]["columns"].take();
                 out["numeric"] = summary["numeric"].take();
                 out["data"]["inputRows"] = summary["total"].take();
@@ -258,6 +259,8 @@ pub(super) fn read(
         src["sheet"] = json!(table.sheet);
     }
     src["header"] = json!(header);
+    src["firstRow"] = json!(table.first_row + usize::from(header));
+    src["firstColumn"] = json!(table.first_col);
     let n = table.rows.iter().map(Vec::len).max().unwrap_or_default();
     ensure!(n > 0 && n <= 1000, "Choose a range with 1 to 1,000 columns");
     if src["range"].is_null() && snap.kind == "xlsx" {

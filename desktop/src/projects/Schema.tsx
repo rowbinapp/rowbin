@@ -163,6 +163,8 @@ export function FieldDialog({
 }) {
   const [label, write] = useState(field?.label ?? "");
   const [type, choose] = useState<FieldType>(field?.type ?? "text");
+  const [currencyField, unitFrom] = useState(field?.currencyField ?? "");
+  const [currencyCode, code] = useState(field?.currencyCode ?? "");
   const [instruction, describe] = useState(field?.instruction ?? "");
   const [options, list] = useState(field?.options?.join(", ") ?? "");
   const [lookup, change] = useState(field?.lookup ?? empty);
@@ -185,6 +187,10 @@ export function FieldDialog({
       field?.id ??
       (slug && slug.length <= 90 && !reserved.includes(slug) ? slug : crypto.randomUUID());
     const next: Field = { id, type, label: label.trim() };
+    if (type === "currency") {
+      if (currencyField) next.currencyField = currencyField;
+      else if (currencyCode) next.currencyCode = currencyCode;
+    }
     if (type === "select")
       next.options = options
         .split(",")
@@ -232,6 +238,35 @@ export function FieldDialog({
             </select>
           </label>
         </div>
+        {type === "currency" && (
+          <div className="form-grid">
+            <label className="project-field">
+              Currency source
+              <select value={currencyField} onChange={(e) => unitFrom(e.target.value)}>
+                <option value="">One currency</option>
+                {project.layout.fields
+                  .filter((f) => ["text", "select", "link"].includes(f.type))
+                  .map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.label}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            {!currencyField && (
+              <label className="project-field">
+                Currency code
+                <input
+                  placeholder="USD"
+                  value={currencyCode}
+                  maxLength={3}
+                  pattern="[A-Z]{3}"
+                  onChange={(e) => code(e.target.value.toUpperCase())}
+                />
+              </label>
+            )}
+          </div>
+        )}
         {type === "select" && (
           <label className="project-field">
             Options, separated by commas

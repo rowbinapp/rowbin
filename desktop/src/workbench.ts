@@ -58,6 +58,11 @@ export class Workbench {
     this.linkedReview = undefined;
     this.notify();
   };
+  calculation?: import("./Calculation").CalculationRequest;
+  showCalculation = (request?: import("./Calculation").CalculationRequest) => {
+    this.calculation = request;
+    this.notify();
+  };
   chart?: ChartRequest;
   chartSerial = 0;
   openChart = (next?: ChartRequest) => {
@@ -74,6 +79,7 @@ export class Workbench {
   private waitForDialogs() {
     const busy = () =>
       this.actions ||
+      this.calculation ||
       this.chart ||
       this.question ||
       this.linkedReview ||

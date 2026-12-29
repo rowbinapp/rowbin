@@ -3,8 +3,8 @@ import { join } from "node:path";
 
 export async function rpc(home: string, body: Record<string, unknown>) {
   const response = await new Promise<string>((resolve, reject) => {
-    const sock = createConnection(join(home, "workspace-v7.sock"));
-    const buf = Buffer.from(JSON.stringify({ v: 7, body }));
+    const sock = createConnection(join(home, "workspace-v8.sock"));
+    const buf = Buffer.from(JSON.stringify({ v: 8, body }));
     const header = Buffer.alloc(4);
     header.writeUInt32BE(buf.length);
     let data = Buffer.alloc(0);

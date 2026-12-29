@@ -115,7 +115,7 @@ export interface QueryResult {
   proposalId?: string;
   columns: string[];
   rows: Row[];
-  sources: { alias: string; file: string; columns: string[]; rows: number }[];
+  sources: { alias: string; file: string; revision?: string; columns: string[]; rows: number }[];
   truncated: boolean;
   sql: string;
 }
@@ -204,6 +204,8 @@ export interface Job extends Pick<JobSummary, "id" | "thread" | "status" | "crea
   more: boolean;
   result?: {
     answer?: string;
+    calculations?: import("./Calculation").Report[];
+    calculationWarnings?: string[];
     plan?: string;
     planPending?: boolean;
     processed?: number;

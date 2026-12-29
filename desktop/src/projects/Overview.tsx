@@ -96,7 +96,7 @@ function SavedPlot({ hub, project, block }: { block: Block } & Context) {
     </button>
   );
 }
-function Chart({ project, block }: { project: Project; block: Block }) {
+function Chart({ project, block, hub }: Context & { block: Block }) {
   const { data, error } = useProjectData<{ label: string; value: number }[]>(
     "chart",
     { project: project.id, view: block.view, group: block.group, value: block.value },
@@ -116,7 +116,28 @@ function Chart({ project, block }: { project: Project; block: Block }) {
           <span className="bar-area">
             <i style={{ width: `${(Math.abs(item.value) / max) * 100}%` }} />
           </span>
-          <strong>{item.value.toLocaleString(undefined, { maximumFractionDigits: 4 })}</strong>
+          <button
+            type="button"
+            className="calc-value"
+            title="Show calculation"
+            onClick={() =>
+              hub.wb.showCalculation({
+                op: "project",
+                title: item.label,
+                params: {
+                  project: project.id,
+                  view: block.view,
+                  group: block.group,
+                  value: block.value || undefined,
+                  category: item.label,
+                  projectVersion: project.version,
+                  epoch: project.epoch,
+                },
+              })
+            }
+          >
+            <strong>{item.value.toLocaleString(undefined, { maximumFractionDigits: 4 })}</strong>
+          </button>
         </div>
       ))}
       {visible.length < data.length && (
@@ -569,7 +590,7 @@ export function Overview({ hub, project }: Context) {
                 {block.type === "view" ? (
                   <Register hub={hub} project={project} embed={block.view ?? "all"} />
                 ) : (
-                  <Chart project={project} block={block} />
+                  <Chart hub={hub} project={project} block={block} />
                 )}
               </>
             ) : block.type === "document" || block.type === "record" ? (

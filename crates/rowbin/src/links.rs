@@ -250,6 +250,10 @@ fn validate(store: &Store, p: &Value, t: &Value) -> Result<()> {
                 "The linked selection changed. Open the latest file from the explorer."
             );
         }
+        "record" => {
+            project_access(store, p, id)?;
+            projects::validate_record(store, t)?;
+        }
         "project" => {
             project_access(store, p, id)?;
             projects::register_options(store, id, &t["registerOptions"])?;
@@ -305,7 +309,7 @@ fn validate(store: &Store, p: &Value, t: &Value) -> Result<()> {
 
 pub fn make(store: &Store, p: &Value) -> Result<Value> {
     let kind = required(p, "kind")?;
-    let mut t = if kind == "file" {
+    let t = if kind == "file" {
         file_target(store, p)?
     } else {
         let id = p["id"]
@@ -325,7 +329,14 @@ pub fn make(store: &Store, p: &Value) -> Result<Value> {
         validate(store, p, &t)?;
         t
     };
+    bookmark(store, p, t)
+}
+
+// Internal callers have already authorized the source and computed the coordinates.
+// Resolution always checks access and revision again.
+pub(crate) fn bookmark(store: &Store, p: &Value, mut t: Value) -> Result<Value> {
     clean(&mut t);
+    let kind = required(&t, "kind")?;
     let own = owner(p).to_string();
     let mut url = reqwest::Url::parse(&format!("rowbin://{kind}/{}", uid()))?;
     if let Some(view) = t["view"].as_str() {

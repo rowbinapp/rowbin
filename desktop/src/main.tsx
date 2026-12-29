@@ -1,6 +1,7 @@
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./workspace.css";
+import { Calculation } from "./Calculation";
 import "./projects/projects.css";
 import {
   Activity,
@@ -295,6 +296,7 @@ function FileView({ doc }: { doc: Session }) {
             report={wb.report}
             inspect={() => wb.launch("sql")}
             ask={() => wb.launch("ask")}
+            calculation={wb.showCalculation}
             chart={() => wb.launch("chart")}
             change={(ops) => wb.change(doc, ops)}
           />
@@ -433,6 +435,7 @@ function App() {
           </Suspense>
         </Boundary>
       )}
+      {wb.calculation && <Calculation wb={wb} request={wb.calculation} />}
       {wb.linkedReview && <Review item={wb.linkedReview} wb={wb} focused />}
       {wb.history && (
         <Boundary>

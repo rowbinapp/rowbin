@@ -1,6 +1,7 @@
 //! A project is private metadata over approved, canonical folders. All
 //! document operations continue to go through the same Store as the editors.
 mod agent;
+pub(crate) mod calculation;
 mod extraction;
 mod index;
 mod page;
@@ -16,6 +17,7 @@ use std::{
 };
 
 pub use agent::{execute, prepare};
+pub(crate) use extraction::amounts;
 pub use index::Indexer;
 
 // Runs inside the workspace upgrade transaction. The full text index is
@@ -486,6 +488,7 @@ pub fn dispatch(store: &Store, indexer: &Indexer, p: &Value) -> Result<Value> {
                     "scope"
                         | "search"
                         | "records"
+                        | "calculation"
                         | "passage"
                         | "query"
                         | "createView"
@@ -545,6 +548,7 @@ pub fn dispatch(store: &Store, indexer: &Indexer, p: &Value) -> Result<Value> {
         "decide"=>page::decide(store,p),
         "createView"|"updatePage"=>page::propose(store,p),
         "records"=>records::read(store,&proj,p),
+        "calculation"=>calculation::report(store,&proj,p),
         "chart"=>records::chart(store,&proj,p),
         "manual"=>records::manual(store,p),
         "review"=>records::review(store,p),
@@ -577,3 +581,25 @@ pub(crate) fn table(store: &Store, p: &Value) -> Result<(Vec<String>, Vec<Vec<Va
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) fn validate_record(store: &Store, t: &Value) -> Result<()> {
+    let proj = project(store, &json!({"project":t["id"]}))?;
+    ensure!(
+        proj.epoch == t["epoch"],
+        "Register changed. Open the calculation again."
+    );
+    let file = required(t, "file")?;
+    index::current(store, &proj, file, required(t, "revision")?)?;
+    if let Some(field) = t["field"].as_str() {
+        records::get_field(&proj, field)?;
+        if t["run"].is_string() {
+            let row = records::read(store, &proj, &json!({"file":file}))?;
+            let proposal = &row["items"][0]["cells"][field]["proposed"];
+            ensure!(
+                proposal["run"] == t["run"] && proposal["state"] != "unsupported",
+                "This review has changed"
+            );
+        }
+    }
+    Ok(())
+}

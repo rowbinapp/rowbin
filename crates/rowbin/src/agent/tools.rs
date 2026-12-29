@@ -175,6 +175,28 @@ pub async fn run(job: &Job, action: &Value, chain: Option<&Chain>) -> Result<Val
     match name {
         "mcp" => external(job, action).await,
         "command" => command(job, action).await,
+        "show_calculation" => {
+            ensure!(
+                job.request["origin"].is_null()
+                    && source["project"].is_null()
+                    && source["sql"].is_null()
+                    && source["proposalId"].is_null(),
+                "Choose a local attached table"
+            );
+            let group = required(action, "group")?;
+            let category = required(action, "category")?;
+            let mut y = vec![];
+            if !action["value"].is_null() {
+                y.push(required(action, "value")?);
+            }
+            let p = json!({"action":"calculation","source":source,"spec":{"x":group,"y":y,
+                "aggregation":if y.is_empty(){"count"}else{"sum"}},"category":category,
+                "section":"included","limit":12,"forAgent":true});
+            let store = job.db().clone();
+            let stop = job.cancel.clone();
+            tokio::task::spawn_blocking(move || crate::charts::dispatch_with(&store, &p, &stop))
+                .await?
+        }
         "query" => {
             let sql = required(action, "sql")?;
             let p = json!({"sql":sql,"sources":job.request["sources"],"limit":150,

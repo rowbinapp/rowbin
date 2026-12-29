@@ -86,8 +86,43 @@ enum Templates {
     /// Read the saved instructions and field names for a template.
     Show { name: String },
 }
+#[derive(Args)]
+struct EvidencePage {
+    #[arg(long,value_parser=["included","review","filtered","all"])]
+    section: Option<String>,
+    #[arg(long, default_value_t = 0)]
+    offset: u64,
+    #[arg(long, default_value_t = 50)]
+    limit: usize,
+}
+impl EvidencePage {
+    fn apply(&self, mut p: Value) -> Value {
+        p["section"] = json!(self.section);
+        p["offset"] = json!(self.offset);
+        p["limit"] = json!(self.limit);
+        p
+    }
+}
+#[derive(Subcommand)]
+enum Dataset {
+    /// Count rows or sum a column across all matching rows.
+    Calculation {
+        path: PathBuf,
+        #[arg(long)]
+        sum: Option<String>,
+        #[arg(long)]
+        search: Option<String>,
+        #[arg(long)]
+        revision: Option<String>,
+        #[command(flatten)]
+        page: EvidencePage,
+    },
+}
 #[derive(Subcommand)]
 enum Cmd {
+    /// Analyze read-only CSV, TSV and Parquet datasets.
+    #[command(subcommand)]
+    Dataset(Dataset),
     /// Create or inspect a profile-local deep link.
     Link(chart_cli::Link),
     /// Build, review, refresh and export charts in the local workspace.
@@ -515,6 +550,7 @@ impl Cli {
                 }
                 return Ok(json!({"opened":path}));
             }
+            Cmd::Dataset(Dataset::Calculation{path,sum,search,revision,page})=>page.apply(json!({"op":"datasetCalculation","path":absolute(path)?,"sum":sum,"search":search,"revision":revision})),
             Cmd::Health => json!({"op":"health"}),
             Cmd::Settings => json!({"op":"settings"}),
             Cmd::Templates(Templates::List) => json!({"op":"templates","action":"list"}),

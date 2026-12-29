@@ -68,11 +68,29 @@ The build puts the app, CLI, sample files and installer in `release/`.
 2. Press **⌘J** and choose **Create chart**. Select **Column**, set **Category**
    to **Quarter** and set **Aggregation** to **Sum**.
 3. Select **Revenue** and **Cost** under **Values**. Switch to **Data** to check
-   the totals. Q1 revenue is **62,750** (18,400 + 20,750 + 23,600).
+   the totals. Click **62,750** for Q1 revenue. **Show calculation** lists January
+   (18,400), February (20,750) and March (23,600). Select February to open B3.
 4. Choose **Save chart**. You can reopen the chart, preview a refresh when the
    source changes, or export it as PNG or SVG.
 
 ## Features
+
+### Check a count or sum
+
+Select a register total, a value on a project chart or **Show calculation** in
+Chart Studio. Compare **Included**, **Needs review** and **Filtered out**.
+A known amount awaiting approval appears beside the total. Open its record to
+check the proposed value against the source. Currency columns can use one
+three-letter code or a code from another field. Rowbin keeps units separate.
+
+In `Orders.parquet`, filter by `North` and click **Sum** in the Revenue statistics.
+Of 3,012 matches, 2,409 contribute a value and 603 have no revenue recorded.
+The calculation covers every page. Select an entry to open its original row.
+
+Saved charts retain their numbers until you confirm a refresh. Rowbin can
+keep compact spreadsheet and register evidence with the snapshot. Dataset
+details require the matching revision. SQL charts show the statement and
+source revisions when individual rows cannot be identified.
 
 ### Find a number in its original document
 
@@ -147,6 +165,7 @@ either connection independently, or leave both disconnected.
 | Task | Example tools |
 | --- | --- |
 | Inspect a file or recognize scanned pages | `rowbin_inspect`, `rowbin_ocr` |
+| Trace a count or sum | `rowbin_chart_calculation`, `rowbin_dataset_calculation`, `rowbin_project_calculation` |
 | Calculate totals or propose new columns | `rowbin_query`, `rowbin_enrich` |
 | Propose an edit or a chart | `rowbin_propose`, `rowbin_create_chart` |
 | Locate and verify project evidence | `rowbin_project_search`, `rowbin_project_passage` |
@@ -260,6 +279,15 @@ and extension loading through user SQL are disabled.
   --title "Revenue and cost by quarter"
 ```
 
+Use the chart ID and version returned by the first command. For a project, use
+the view and field IDs from `project show`.
+
+```sh
+./release/rowbin chart calculation CHART_ID --version 1 --category Q1 --series Revenue
+./release/rowbin dataset calculation release/Examples/Orders.parquet --sum Revenue --search North --section review
+./release/rowbin project calculation PROJECT_ID --view VIEW_ID --value total
+```
+
 If you already indexed the invoices in the app, skip `project create`.
 
 ```sh
@@ -352,7 +380,7 @@ The [Sail icon](desktop/icon.svg) supplies the app logo and favicon. Run
 | `bun run desktop:smoke` | Native window, menus, links and file handling |
 | `bun run desktop:opencode` | Installed OpenCode client with a local fixture |
 | `bun run desktop:source` | Package source, examples, README assets and tests |
-| `cargo run --locked --release -p rowbin --example datasets` | Measure time to first 80 rows, grouped queries and process memory at 100K, 1M and 10M rows |
+| `cargo run --locked --release -p rowbin --example datasets` | Measure time to first 80 rows, grouped queries, paged calculation evidence and process memory at 100K, 1M and 10M rows |
 
 Run the native smoke test in a graphical session, separately from the release
 build. With Codex and Claude Code installed, `ROWBIN_CLIENT_TEST=1 bun run test`
@@ -390,6 +418,12 @@ CSV exceeds Rowbin's editable grid limits, so only the DuckDB path runs there.
 Timings vary with column count, data types, hardware and cache state.
 
 </details>
+
+### Upgrade notes
+
+Rowbin 0.8.0 uses workspace protocol 8 and retains database schema 6. Update
+the app, CLI and MCP clients together. Charts saved before this release keep
+their original values. Preview and confirm a refresh to save row evidence.
 
 ### Contributing
 

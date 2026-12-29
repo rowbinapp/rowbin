@@ -25,6 +25,8 @@ type Stats = {
   min: Row[number];
   max: Row[number];
   mean: number | null;
+  sum: Row[number];
+  numeric: boolean;
 };
 type Page = {
   total: number;
@@ -53,7 +55,17 @@ const fmt = (v: Row[number]) =>
       ? v.toLocaleString(undefined, { maximumFractionDigits: 6 })
       : String(v);
 
-function Summary({ stats, matched, close }: { stats: Stats; matched: number; close: () => void }) {
+function Summary({
+  stats,
+  matched,
+  close,
+  inspect,
+}: {
+  stats: Stats;
+  matched: number;
+  close: () => void;
+  inspect?: (sum?: string) => void;
+}) {
   return (
     <section className="dataset-summary" aria-label="Column statistics">
       <strong title={stats.column}>{stats.column}</strong>
@@ -62,6 +74,7 @@ function Summary({ stats, matched, close }: { stats: Stats; matched: number; clo
           [
             ["Rows", matched],
             ["Nulls", stats.nulls],
+            ...(stats.numeric ? [["Sum", stats.sum]] : []),
             ["Est. distinct", stats.approxDistinct],
             ["Min", stats.min],
             ["Max", stats.max],
@@ -70,7 +83,21 @@ function Summary({ stats, matched, close }: { stats: Stats; matched: number; clo
         ).map(([key, v]) => (
           <div key={key}>
             <dt>{key}</dt>
-            <dd title={String(v ?? "")}>{fmt(v)}</dd>
+            <dd title={String(v ?? "")}>
+              {key === "Sum" || key === "Rows" ? (
+                <button
+                  type="button"
+                  disabled={!inspect}
+                  className="calc-value"
+                  title="Show calculation"
+                  onClick={() => inspect?.(key === "Sum" ? stats.column : undefined)}
+                >
+                  {fmt(v)}
+                </button>
+              ) : (
+                fmt(v)
+              )}
+            </dd>
           </div>
         ))}
       </dl>
@@ -79,8 +106,9 @@ function Summary({ stats, matched, close }: { stats: Stats; matched: number; clo
   );
 }
 
-export default function DatasetViewer({ doc, inspect, chart, report }: EditorProps) {
+export default function DatasetViewer({ doc, inspect, chart, report, calculation }: EditorProps) {
   const { path, revision } = doc.meta;
+  const [hit, highlight] = useState<{ row: number; column: number }>();
   const [view, setView] = useState<View>(initial);
   const [term, search] = useState("");
   const [page, show] = useState<Page>();
@@ -93,6 +121,18 @@ export default function DatasetViewer({ doc, inspect, chart, report }: EditorPro
   const controller = useRef<AbortController | null>(null);
   const busy = loading || exporting || view.search !== term;
   const ready = page && !busy && !error;
+  const breakdown = (sum?: string) =>
+    calculation({
+      op: "datasetCalculation",
+      title: sum ?? "Row count",
+      params: { path, revision, search: view.search, sum },
+    });
+  useEffect(() => {
+    if (hit && page && !loading)
+      grid.current
+        ?.querySelector(".dataset-hit")
+        ?.scrollIntoView({ block: "center", inline: "center" });
+  }, [hit, page, loading]);
 
   useEffect(() => {
     if (term === view.search) return;
@@ -135,6 +175,16 @@ export default function DatasetViewer({ doc, inspect, chart, report }: EditorPro
 
   useEffect(() => {
     doc.editor = {
+      reveal: ({ part, column = 0 }) => {
+        const start = doc.meta.kind === "parquet" ? 1 : 2;
+        search("");
+        setView({
+          ...initial,
+          offset: Math.floor((part - start) / 80) * 80,
+          columnOffset: Math.floor(column / 256) * 256,
+        });
+        highlight({ row: part, column });
+      },
       snapshot: async () => {
         throw Error("This dataset is read-only.");
       },
@@ -200,10 +250,16 @@ export default function DatasetViewer({ doc, inspect, chart, report }: EditorPro
           {term && <IconButton label="Clear filter" icon={X} onClick={() => search("")} />}
         </label>
         {page && (
-          <span className="dataset-count">
+          <button
+            type="button"
+            disabled={!ready}
+            title="Show calculation"
+            className="dataset-count calc-value"
+            onClick={() => breakdown()}
+          >
             {fmt(page.matched)}
             {view.search ? ` of ${fmt(page.total)}` : ""} rows
-          </span>
+          </button>
         )}
         <div className="spacer" />
         {busy && <span className="spinner" />}
@@ -262,6 +318,7 @@ export default function DatasetViewer({ doc, inspect, chart, report }: EditorPro
       )}
       {page?.stats && (
         <Summary
+          inspect={ready ? breakdown : undefined}
           stats={page.stats}
           matched={page.matched}
           close={() => change({ stats: undefined })}
@@ -326,10 +383,12 @@ export default function DatasetViewer({ doc, inspect, chart, report }: EditorPro
                       <td
                         key={cols[start + i]}
                         className={
-                          typeof v === "number" ||
-                          page.schema.types[start + i].startsWith("DECIMAL")
-                            ? "number"
-                            : ""
+                          hit?.row === row && hit.column === start + i
+                            ? "dataset-hit"
+                            : typeof v === "number" ||
+                                page.schema.types[start + i].startsWith("DECIMAL")
+                              ? "number"
+                              : ""
                         }
                         title={String(v ?? "NULL")}
                       >

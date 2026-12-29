@@ -69,6 +69,7 @@ enum Action {
         limit: usize,
         export: Option<i32>,
     },
+    Calculation(Value),
     Chart {
         spec: Value,
         search: String,
@@ -278,5 +279,18 @@ pub(crate) fn query(
     if p["sql"].is_string() {
         out["sql"] = p["sql"].clone();
     }
+    Ok(out)
+}
+
+pub(crate) fn calculation(s: &Snapshot, p: &Value, stop: &CancellationToken) -> Result<Value> {
+    validate(s, p)?;
+    let mut options = json!({});
+    for key in [
+        "sum", "search", "group", "category", "blank", "section", "offset", "limit",
+    ] {
+        options[key] = p[key].clone();
+    }
+    let mut out = run(&[s], Action::Calculation(options), None, stop)?;
+    out.as_object_mut().unwrap().remove("sources");
     Ok(out)
 }

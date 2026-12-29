@@ -88,7 +88,7 @@ fn axis(min: f64, max: f64, count: bool) -> Vec<f64> {
     }
     ticks
 }
-fn draw(chart: &Value) -> Result<String> {
+fn draw(chart: &Value, interactive: bool) -> Result<(String, Value)> {
     let spec = &chart["spec"];
     let data = &chart["data"];
     let kind = spec["type"].as_str().context("Chart type")?;
@@ -96,6 +96,12 @@ fn draw(chart: &Value) -> Result<String> {
     let labels = data["labels"].as_array().context("Missing categories")?;
     let n = labels.len();
     let m = series.len();
+    // Keep exported images inert. In Chart Studio a transparent SVG overlay
+    // uses these same plot coordinates. Dense charts have the Data table.
+    let mut paths = vec![];
+    let targets = interactive
+        && n * m <= 1000
+        && matches!(spec["aggregation"].as_str(), Some("sum" | "count"));
     let bottom = 430.;
     let top = 94.;
     let left = if kind == "bar" { 200. } else { 111. };
@@ -127,14 +133,27 @@ fn draw(chart: &Value) -> Result<String> {
             let next = angle + std::f64::consts::TAU * portion;
             let c = color(i);
             if portion >= 1. {
+                if targets {
+                    paths.push(json!([
+                        i,
+                        0,
+                        "M64 292a173 173 0 1 0 346 0a173 173 0 1 0 -346 0Z"
+                    ]));
+                }
                 write!(svg, r#"<circle cx="237" cy="292" r="173" fill="{c}"/>"#)?;
             } else if portion > 0. {
-                write!(
-                    svg,
-                    r##"<path d="M237,292 L{} A173,173 0 {} 1 {} Z" fill="{c}" stroke="#fff" stroke-width="2"/>"##,
+                let d = format!(
+                    "M237,292 L{} A173,173 0 {} 1 {} Z",
                     point(angle),
                     u8::from(portion > 0.5),
                     point(next)
+                );
+                if targets {
+                    paths.push(json!([i, 0, d]));
+                }
+                write!(
+                    svg,
+                    r##"<path d="{d}" fill="{c}" stroke="#fff" stroke-width="2"/>"##
                 )?;
             }
             angle = next;
@@ -243,6 +262,16 @@ fn draw(chart: &Value) -> Result<String> {
                 if kind == "line" {
                     let center = left + step * (i as f64 + 0.5);
                     write!(line, "{}{center:.3},{end:.3} ", if pen { "L" } else { "M" })?;
+                    if targets {
+                        paths.push(json!([
+                            i,
+                            j,
+                            format!(
+                                "M{:.3},{end:.3}a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z",
+                                center - 10.
+                            )
+                        ]));
+                    }
                     if n <= 70 || !pen {
                         write!(
                             svg,
@@ -262,6 +291,13 @@ fn draw(chart: &Value) -> Result<String> {
                         svg,
                         r#"<rect x="{x:.3}" y="{y:.3}" width="{bx:.3}" height="{by:.3}" fill="{c}" rx="3"/>"#
                     )?;
+                    if targets {
+                        paths.push(json!([
+                            i,
+                            j,
+                            format!("M{x:.3},{y:.3}h{:.3}v{:.3}H{x:.3}Z", bx.max(1.), by.max(1.))
+                        ]));
+                    }
                     // Small single-series plots have room for their values.
                     // Keep narrow bars legible by putting the label outside.
                     if m == 1 && n <= 10 {
@@ -301,13 +337,16 @@ fn draw(chart: &Value) -> Result<String> {
         }
     }
     svg.push_str("</g></svg>");
-    Ok(svg)
+    Ok((svg, json!({"height":height,"paths":paths})))
 }
-pub fn preview(c: &Value) -> Result<Value> {
-    Ok(json!(STANDARD.encode(draw(c)?)))
+pub fn preview(c: &mut Value) -> Result<()> {
+    let (svg, targets) = draw(c, true)?;
+    c["svg"] = json!(STANDARD.encode(svg));
+    c["targets"] = targets;
+    Ok(())
 }
 pub fn export(c: &Value, format: &str, destination: Option<&str>) -> Result<Value> {
-    let svg = draw(c)?;
+    let (svg, _) = draw(c, false)?;
     let (mime, bytes) = match format {
         "svg" => ("image/svg+xml", svg.into_bytes()),
         "png" => {
