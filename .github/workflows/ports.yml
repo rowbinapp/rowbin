@@ -3,13 +3,19 @@ on:
   workflow_dispatch:
   workflow_call:
   push:
-    branches: [feat/desktop-ports]
+    branches-ignore: [main]
+    paths:
+      - .github/workflows/ports.yml
+      - scripts/desktop/port-build.ts
+      - src-tauri/tauri.linux.conf.json
+      - src-tauri/tauri.windows.conf.json
+      - crates/**/windows.rs
 
 permissions:
   contents: read
 
 concurrency:
-  group: ports-${{ github.ref }}-${{ github.sha }}
+  group: ports-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -17,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(contains(github.event.head_commit.message, '[windows]') && '["windows-2022"]' || contains(github.event.head_commit.message, '[linux]') && '["ubuntu-22.04"]' || '["ubuntu-22.04","windows-2022"]') }}
+        os: [ubuntu-22.04, windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 100
     env:
