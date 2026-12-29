@@ -24,6 +24,12 @@ pub(crate) fn tools() -> Vec<Tool> {
     }});
     vec![
         tool(
+            "rowbin_chart_calculation",
+            "Inspect a count or sum by category and series, using a chart id and version from this connection. Include project for a project chart.",
+            json!({"id":s,"version":n,"category":s,"series":s,"project":s,"section":s,"offset":{"type":"integer","minimum":0},"limit":n}),
+            &["id", "version", "category"],
+        ),
+        tool(
             "rowbin_create_chart",
             "Create a reviewable chart draft from real data. Inspect the source first. Set spec.x to the category column and spec.y to numeric column names, or choose count. Return appLink to the user. No changes to source files.",
             json!({"source":src,"spec":spec}),
@@ -58,7 +64,12 @@ pub(crate) fn tools() -> Vec<Tool> {
 pub(crate) fn supported(op: &str) -> bool {
     matches!(
         op,
-        "create_chart" | "update_chart" | "export_chart" | "list_charts" | "get_link"
+        "chart_calculation"
+            | "create_chart"
+            | "update_chart"
+            | "export_chart"
+            | "list_charts"
+            | "get_link"
     )
 }
 /// Reject nested keys even with clients that skip MCP schema validation.
@@ -186,7 +197,9 @@ pub(crate) fn request(
         }
     } else {
         a["op"] = json!("chart");
-        a["action"] = json!(if op == "list_charts" {
+        a["action"] = json!(if op == "chart_calculation" {
+            "calculation"
+        } else if op == "list_charts" {
             "list"
         } else {
             op.trim_end_matches("_chart")

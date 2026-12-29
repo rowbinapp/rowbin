@@ -7,7 +7,7 @@ pub struct Data {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<Value>>,
 }
-fn number(v: &Value) -> Option<f64> {
+pub(super) fn number(v: &Value) -> Option<f64> {
     v.as_f64()
         .or_else(|| v.as_str()?.trim().parse::<f64>().ok())
         .filter(|x| x.is_finite())
@@ -15,7 +15,7 @@ fn number(v: &Value) -> Option<f64> {
 fn blank(v: &Value) -> bool {
     v.is_null() || v.as_str().is_some_and(|s| s.trim().is_empty())
 }
-fn label(v: &Value, missing: &str) -> String {
+pub(super) fn label(v: &Value, missing: &str) -> String {
     if blank(v) {
         missing.into()
     } else if let Some(s) = v.as_str() {
@@ -326,7 +326,7 @@ impl Data {
         let labels: Vec<_> = values.iter().map(|r| &r.0).collect();
         let series:Vec<_>=titles.iter().enumerate().map(|(i,field)|json!({"name":field,"values":values.iter().map(|v|v.1[i]).collect::<Vec<_>>()})).collect();
         Ok(
-            json!({"spec":spec,"columns":self.columns,"numeric":numeric,"data":{"labels":labels,"series":series,"inputRows":self.rows.len()}}),
+            json!({"missingLabel":missing,"spec":spec,"columns":self.columns,"numeric":numeric,"data":{"labels":labels,"series":series,"inputRows":self.rows.len()}}),
         )
     }
 }

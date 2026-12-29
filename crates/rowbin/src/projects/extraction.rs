@@ -344,7 +344,7 @@ fn numeric(body: &str, start: usize, end: usize, n: f64) -> bool {
 }
 
 // Reuse the same decimal boundaries for source quotes and amounts in summaries.
-pub(super) fn amounts(s: &str, marked_only: bool, mut visit: impl FnMut(f64)) {
+pub(crate) fn amounts(s: &str, marked_only: bool, mut visit: impl FnMut(f64)) {
     let text = normalized(s);
     numbers(&text, 0, text.len(), |amount, before, after| {
         let prefix = before.trim_end_matches([' ', '-', '−']);

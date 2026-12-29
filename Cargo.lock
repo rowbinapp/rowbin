@@ -4382,7 +4382,7 @@ dependencies = [
 
 [[package]]
 name = "rowbin"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4418,7 +4418,7 @@ dependencies = [
 
 [[package]]
 name = "rowbin-desktop"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "arboard",
  "rowbin-transport",
@@ -4430,7 +4430,7 @@ dependencies = [
 
 [[package]]
 name = "rowbin-transport"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "serde_json",

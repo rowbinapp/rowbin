@@ -5,7 +5,11 @@ import type { Location } from "./session";
 import type { Workbench } from "./workbench";
 
 type Target = {
-  kind: "file" | "review" | "activity" | "chart" | "project";
+  file?: string;
+  field?: string;
+  datasetRow?: number;
+  column?: number;
+  kind: "record" | "file" | "review" | "activity" | "chart" | "project";
   id: string;
   project?: string;
   view?: string;
@@ -44,6 +48,7 @@ export async function copyScope(wb: Workbench, req: ActionRequest, selection: bo
 }
 
 function location(t: Target): Location | undefined {
+  if (t.datasetRow) return { part: t.datasetRow, quote: "", column: t.column };
   if (!t.range && !t.sheet && !t.page) return;
   const [cell, last] = t.range?.split(":") ?? [];
   const row = (s?: string) => Number(s?.replace(/^[A-Z]+/, "") || 1);
@@ -96,6 +101,12 @@ async function follow(wb: Workbench, url: string) {
       }
       break;
     }
+    case "record":
+      if (!t.file) throw Error("Record unavailable.");
+      if (wb.projects.active?.id !== t.id) await wb.projects.navigate(t.id, "register");
+      if (wb.projects.active?.id !== t.id) throw Error("Project changed.");
+      wb.projects.open({ type: "record", file: t.file, field: t.field });
+      break;
     case "project":
       await wb.projects.navigate(t.id, t.view ? "register" : "overview", t.view, t.registerOptions);
       break;

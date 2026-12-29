@@ -21,7 +21,9 @@ export function PlotArea({
   error,
   agent,
   visit,
+  inspect,
 }: {
+  inspect?: (row: number, series: number) => void;
   plot?: ChartPreview;
   source?: ChartSource;
   loading: boolean;
@@ -57,6 +59,16 @@ export function PlotArea({
           </button>
         </div>
         <div className="spacer" />
+        {inspect && (
+          <button
+            type="button"
+            className="rb-btn"
+            disabled={loading || blocked || !!error}
+            onClick={() => inspect(0, 0)}
+          >
+            Show calculation
+          </button>
+        )}
         {agent && (
           <button
             type="button"
@@ -78,6 +90,7 @@ export function PlotArea({
           <Loader message="Reading source data…" />
         ) : table ? (
           <DataTable
+            inspect={blocked || loading ? undefined : inspect}
             columns={[plot.spec.x, ...plot.data.series.map((v) => v.name)]}
             rows={plot.data.labels.map((label, i) => [
               label,
@@ -85,7 +98,47 @@ export function PlotArea({
             ])}
           />
         ) : (
-          <img src={plotUrl(plot)} alt={plot.spec.title} />
+          <>
+            <img src={plotUrl(plot)} alt={plot.spec.title} />
+            {inspect && !blocked && !loading && !!plot.targets?.paths.length && (
+              // biome-ignore lint/a11y/useSemanticElements: The interactive shapes share the image's SVG coordinate system.
+              <svg
+                className="plot-targets"
+                viewBox={`0 0 960 ${plot.targets.height}`}
+                aria-label="Inspect chart values"
+                role="group"
+              >
+                <title>Show calculation</title>
+                {plot.targets.paths.map(([i, j, d]) => {
+                  const series = plot.data.series[j];
+                  const label = [
+                    plot.data.labels[i],
+                    series.name,
+                    series.values[i]?.toLocaleString(),
+                  ].join(" · ");
+                  return (
+                    // biome-ignore lint/a11y/useSemanticElements: HTML buttons cannot follow a pie sector or SVG point.
+                    <path
+                      key={`${i}-${j}`}
+                      d={d}
+                      tabIndex={plot.targets && plot.targets.paths.length <= 24 ? 0 : -1}
+                      role="button"
+                      aria-label={`Show calculation for ${label}`}
+                      onClick={() => inspect(i, j)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          inspect(i, j);
+                        }
+                      }}
+                    >
+                      <title>{label}</title>
+                    </path>
+                  );
+                })}
+              </svg>
+            )}
+          </>
         )}
         {loading && plot && (
           <div className="plot-overlay">

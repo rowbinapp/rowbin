@@ -2,6 +2,7 @@ import { asError, type Meta, type OpenFile, pack, rpc, type Selection, unpack } 
 
 export type Location = {
   part: number;
+  column?: number;
   endPart?: number;
   sheet?: string;
   cell?: string;
@@ -11,6 +12,7 @@ export type Location = {
   lastCharacter?: number;
 };
 export function locationCell(hit: Location) {
+  if (hit.column != null) return { row: hit.part - 1, col: hit.column };
   const letters = (hit.cell ?? hit.quote.match(/\b([A-Z]+)\d+\s*=/)?.[1] ?? "A").replace(
     /\d+$/,
     "",
@@ -40,6 +42,7 @@ export interface EditorProps {
   inspect: () => void;
   ask: () => void;
   chart: () => void;
+  calculation: (request: import("./Calculation").CalculationRequest) => void;
   change: (ops: unknown[]) => Promise<void>;
 }
 

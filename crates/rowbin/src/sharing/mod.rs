@@ -225,11 +225,21 @@ fn permissions(op: &str) -> &'static [&'static str] {
         "job" | "cancel" | "providers" => &[],
         "versions" | "version_diff" => &["read", "history"],
         "version_restore" | "version_pin" => &["read", "history", "restore"],
-        "list" | "inspect" | "query" | "ocr" | "get_link" | "list_charts" => &["read"],
+        "dataset_calculation"
+        | "chart_calculation"
+        | "list"
+        | "inspect"
+        | "query"
+        | "ocr"
+        | "get_link"
+        | "list_charts" => &["read"],
         "create_chart" | "update_chart" => &["read", "propose"],
         "export_chart" => &["read", "export"],
         "project_create_chart" | "project_update_chart" => &["projectRead", "propose"],
-        "project_get_link" | "project_list_charts" => &["projectRead"],
+        "project_chart_calculation"
+        | "project_calculation"
+        | "project_get_link"
+        | "project_list_charts" => &["projectRead"],
         "project_export_chart" => &["projectRead", "export"],
         "propose" | "proposals" => &["read", "propose"],
         "apply" | "reject" => &["read", "propose", "edit"],
@@ -573,7 +583,10 @@ async fn invoke(rt: &Runtime, g: &Value, name: &str, args: Value) -> Result<Valu
 }
 pub(crate) fn local(rt: &Runtime, p: Value) -> Result<Value> {
     let mut out = execute(rt, &p)?;
-    if matches!(p["op"].as_str(), Some("inspect" | "query" | "chart")) {
+    if matches!(
+        p["op"].as_str(),
+        Some("inspect" | "query" | "chart" | "datasetCalculation" | "project")
+    ) {
         let current = grant(&rt.store, required(&p, "share")?)?;
         ensure!(
             current["version"] == p["shareVersion"],
@@ -605,6 +618,9 @@ fn execute(rt: &Runtime, p: &Value) -> Result<Value> {
         "providerChoices" => Ok(
             json!({"providers":crate::providers::list(db)?.into_iter().map(|v|json!({"id":v["id"],"label":v["label"],"model":v["model"],"available":v["available"]})).collect::<Vec<_>>(),"defaultProvider":db.setting("defaultProvider")?}),
         ),
+        "datasetCalculation" => {
+            crate::calculation::dataset(db, p, &tokio_util::sync::CancellationToken::new())
+        }
         "chart" => crate::charts::dispatch(db, p),
         "link" => crate::links::make(db, p),
         "query" => crate::query::run(db, p),

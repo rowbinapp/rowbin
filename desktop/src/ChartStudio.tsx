@@ -392,6 +392,28 @@ export function ChartStudio({ wb, request }: { wb: Workbench; request: Request }
           </div>
           <PlotArea
             plot={snapshot}
+            inspect={
+              snapshot &&
+              (snapshot.source.sql || ["count", "sum"].includes(snapshot.spec.aggregation))
+                ? (row, j) => {
+                    const series = snapshot.data.series.map((s) => s.name);
+                    const categories = snapshot.data.labels;
+                    wb.showCalculation({
+                      op: "chart",
+                      title: snapshot.spec.title,
+                      categories,
+                      series,
+                      params: {
+                        ...(snapshot === base
+                          ? options
+                          : { source: snapshot.source, spec: snapshot.spec }),
+                        category: categories[row],
+                        series: series[j],
+                      },
+                    });
+                  }
+                : undefined
+            }
             source={previous ? base?.source : source}
             error={error}
             loading={loading}

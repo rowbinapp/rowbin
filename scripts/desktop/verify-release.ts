@@ -27,9 +27,9 @@ const run = (...args: string[]) =>
     }),
   );
 try {
-  for (let i = 0; i < 120 && !existsSync(join(home, "workspace-v7.sock")); i++) await Bun.sleep(50);
-  assert(existsSync(join(home, "workspace-v7.sock")), "Bundled service did not start");
-  assert.equal(run("health").protocol, 7);
+  for (let i = 0; i < 120 && !existsSync(join(home, "workspace-v8.sock")); i++) await Bun.sleep(50);
+  assert(existsSync(join(home, "workspace-v8.sock")), "Bundled service did not start");
+  assert.equal(run("health").protocol, 8);
   assert.deepEqual(run("templates", "list"), []);
   const template = {
     name: "Monthly check",
@@ -55,6 +55,19 @@ try {
   assert.equal(dataset.engine, "duckdb");
   assert.equal(dataset.total, 12048);
   assert.equal(dataset.rows.length, 2);
+  const revenue = run(
+    "dataset",
+    "calculation",
+    orders,
+    "--search",
+    "North",
+    "--sum",
+    "Revenue",
+    "--limit",
+    "1",
+  );
+  assert.deepEqual(revenue.counts, { included: 2409, review: 603, filtered: 9036 });
+  assert.equal(revenue.items.length, 1);
   assert.deepEqual(
     run("query", "select sum(Units) from data where Region = 'North'", "--file", orders).rows,
     [[102384]],
@@ -129,7 +142,7 @@ try {
   assert.equal(run("chart", "list", "--status", "saved")[0].appLink, chart.appLink);
   const sample = run(
     "chart",
-    "preview",
+    "create",
     "--file",
     resolve("desktop/examples/Sales.csv"),
     "--x",
@@ -140,6 +153,23 @@ try {
     "sum",
   );
   assert.deepEqual(sample.data.series[0].values, [62750, 81700, 99000, 124400]);
+  const calculation = run(
+    "chart",
+    "calculation",
+    sample.id,
+    "--version",
+    "1",
+    "--category",
+    "Q1",
+    "--series",
+    "Revenue",
+  );
+  assert.equal(calculation.value, 62750);
+  assert.deepEqual(
+    calculation.items.map((row: { value: number }) => row.value),
+    [18400, 20750, 23600],
+  );
+  assert.equal(run("link", "--resolve", calculation.items[1].appLink).range, "B3");
   console.log("Packaged chart links, snapshots, refresh, PNG, SVG and quarterly example passed.");
   const versions = run("versions", "list", file);
   assert(versions.active);
@@ -223,6 +253,9 @@ try {
     String(pending.epoch),
   );
   assert.equal(decisions.reviewed, 4);
+  const payable = run("project", "calculation", id, "--view", "payable");
+  assert.equal(payable.value, 4);
+  assert.deepEqual(payable.counts, { included: 4, review: 0, filtered: 1 });
   assert.deepEqual(
     run(
       "project",

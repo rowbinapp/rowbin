@@ -21,7 +21,8 @@ use tokio::{
 // Version 5 keeps stable document and chart references in sync with file operations.
 // Version 6 keeps templates local and rejects references to them from MCP.
 // Version 7 opens datasets without transferring their bytes to the editor.
-pub const VERSION: u32 = 7;
+// Version 8 adds revision-bound calculation evidence and record links.
+pub const VERSION: u32 = 8;
 pub const MAX_MESSAGE: usize = 128 * 1024 * 1024;
 
 pub fn home() -> Result<PathBuf> {

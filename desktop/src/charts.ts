@@ -39,6 +39,7 @@ export type ChartPreview = {
   columns: string[];
   numeric: string[];
   svg: string;
+  targets?: { height: number; paths: [number, number, string][] };
   data: {
     inputRows: number;
     labels: string[];

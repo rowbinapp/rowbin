@@ -18,12 +18,14 @@ cp release/rowbin release/Notices.txt "desktop/Start here.md" "$stage/$portable/
 # Use only the shipped examples. Local builds preserve edits in release/Examples.
 git archive HEAD:desktop/examples | tar -xf - -C "$stage/$portable/Examples"
 cp desktop/tests/fixtures/reader.pdf "$stage/$portable/Examples/Mixed report.pdf"
+cp desktop/tests/fixtures/Orders.parquet "$stage/$portable/Examples/Orders.parquet"
 cp desktop/tests/fixtures/languages.pdf "$stage/$portable/Examples/OCR languages.pdf"
 printf 'Company,Country,Product\nAlder,DE,Bread\nOrbit,GB,Meters\nLinden,DE,Flour\n' > "$stage/$portable/Examples/Suppliers.csv"
 ditto -c -k --norsrc --keepParent "$stage/$portable" "$out/$portable.zip"
 ditto -x -k "$out/$portable.zip" "$stage/check"
 unpacked="$stage/check/$portable"
 codesign --verify --deep --strict "$unpacked/Rowbin.app"
+cmp "$unpacked/Examples/Orders.parquet" desktop/tests/fixtures/Orders.parquet
 cmp "$unpacked/rowbin" "$unpacked/Rowbin.app/Contents/MacOS/rowbin"
 test "$("$unpacked/rowbin" --version)" = "rowbin $version"
 bun scripts/desktop/verify-release.ts "$unpacked/rowbin"

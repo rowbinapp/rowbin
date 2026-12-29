@@ -42,6 +42,7 @@ pub fn can_open(store: &Store, p: &Value, id: &str) -> Result<()> {
 
 mod calc;
 mod draw;
+mod evidence;
 mod source;
 
 fn info(store: &Store, id: &str) -> Result<Value> {
@@ -107,12 +108,14 @@ fn list(store: &Store, p: &Value) -> Result<Value> {
 fn render(store: &Store, p: &Value, id: &str) -> Result<Value> {
     can_open(store, p, id)?;
     let mut c = info(store, id)?;
+    c.as_object_mut().unwrap().remove("trace");
+    c.as_object_mut().unwrap().remove("groups");
     c["stale"] = json!(source::verify(store, &c["source"]).is_err());
     c["appLink"] = link(store, p, id)?;
     if p["origin"].is_string() {
         c.as_object_mut().unwrap().remove("source");
     } else {
-        c["svg"] = draw::preview(&c)?;
+        draw::preview(&mut c)?;
     }
     Ok(c)
 }
@@ -120,7 +123,15 @@ fn body(mut v: Value) -> Value {
     v.as_object_mut().unwrap().retain(|k, _| {
         matches!(
             k.as_str(),
-            "source" | "spec" | "columns" | "numeric" | "data"
+            "source"
+                | "spec"
+                | "columns"
+                | "numeric"
+                | "data"
+                | "trace"
+                | "missingLabel"
+                | "groups"
+                | "evidenceVersion"
         )
     });
     v
@@ -137,12 +148,18 @@ fn calculate(
     let mut out = table.plot(spec, stop)?;
     ensure!(!stop.is_cancelled(), "Cancelled");
     out["source"] = src;
+    evidence::capture(
+        store,
+        &table,
+        &mut out,
+        p["action"] == "create" || p["action"] == "update" || p["action"] == "accept",
+    )?;
     ensure!(
         serde_json::to_vec(&out)?.len() <= 8 * 1024 * 1024,
         "Chart is too large. Choose a smaller result."
     );
     if p["origin"].is_null() {
-        out["svg"] = draw::preview(&out)?;
+        draw::preview(&mut out)?;
     }
     Ok(out)
 }
@@ -216,9 +233,15 @@ pub(crate) fn dispatch_with(store: &Store, p: &Value, stop: &CancellationToken) 
     links::check_scope(store, p)?;
     if remote {
         ensure!(
-            matches!(action, "create" | "list" | "update" | "export"),
+            matches!(
+                action,
+                "create" | "list" | "update" | "export" | "calculation"
+            ),
             "Only the local user can manage charts"
         );
+    }
+    if action == "calculation" {
+        return evidence::report(store, p, stop);
     }
     match action {
         "list" => return list(store, p),

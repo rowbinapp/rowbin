@@ -317,6 +317,15 @@ pub(super) fn execute(req: Request) -> Result<Value> {
             json!({"rows":rows,"total":schema.rows,"matched":matched,"columns":schema.columns.len(),"offset":offset,"viewSql":view_sql.trim_end(),
                 "firstColumn":column_offset+1,"stats":stats,"truncated":truncated || width<schema.columns.len(),"pageSize":limit})
         }
+        Action::Calculation(options) => {
+            let schema = &schemas[0];
+            let predicate = prepare_filter(
+                &db,
+                schema,
+                &filter(schema, options["search"].as_str().unwrap_or_default())?,
+            )?;
+            super::plot::calculation(&db, schema, &options, &predicate)?
+        }
         Action::Chart { spec, search } => {
             let predicate = prepare_filter(&db, &schemas[0], &filter(&schemas[0], &search)?)?;
             super::plot::summarize(&db, &schemas[0], &spec, &predicate)?
@@ -470,6 +479,11 @@ fn export_wide_csv(
 fn statistics(db: &Connection, schema: &Schema, name: &str, filter: &str) -> Result<Value> {
     let i = schema.index(name)?;
     let c = ident(name);
+    let sum = if schema.numeric(i) {
+        format!("sum({c})")
+    } else {
+        "NULL".into()
+    };
     let avg = if schema.numeric(i) {
         format!("avg({c})")
     } else {
@@ -478,13 +492,13 @@ fn statistics(db: &Connection, schema: &Schema, name: &str, filter: &str) -> Res
     let (_, v, _) = read(
         db,
         &format!(
-            "SELECT count(*)-count({c}),approx_count_distinct({c}),min({c}),max({c}),{avg} FROM data {filter}"
+            "SELECT count(*)-count({c}),approx_count_distinct({c}),min({c}),max({c}),{avg},{sum} FROM data {filter}"
         ),
         1,
     )?;
     let row = &v[0];
     Ok(
-        json!({"column":name,"type":schema.types[i],"nulls":row[0],"approxDistinct":row[1],"min":row[2],"max":row[3],"mean":row[4]}),
+        json!({"column":name,"type":schema.types[i],"nulls":row[0],"approxDistinct":row[1],"min":row[2],"max":row[3],"mean":row[4],"sum":row[5],"numeric":schema.numeric(i)}),
     )
 }
 

@@ -81,6 +81,9 @@ pub(super) fn summarize(
         keys.push(key);
         vals.push(format!("{func}({})", ident(key)));
     }
+    if op == "sum" {
+        vals.extend(y.iter().map(|k| format!("count({})", ident(k))));
+    }
     let group = if op == "none" {
         vals.push("1".into());
         ""
@@ -101,12 +104,19 @@ pub(super) fn summarize(
         "Too many chart points. Choose a different grouping column or aggregate with SQL."
     );
     let mut total = 0;
+    let mut groups = vec![];
     for row in &mut rows {
         let n = row
             .last()
             .and_then(Value::as_u64)
             .context("Invalid row count")?;
         total += n;
+        if op == "sum" {
+            let counts = row.drain(1 + y.len()..1 + 2 * y.len()).collect::<Vec<_>>();
+            groups.push(json!([row[0], n, counts, &row[1..1 + y.len()]]));
+        } else if op == "count" {
+            groups.push(json!([row[0], n, [n], [n]]));
+        }
         if op != "count" {
             row.pop();
         }
@@ -119,5 +129,80 @@ pub(super) fn summarize(
     resolved["x"] = json!(x);
     resolved["y"] = json!(y);
     resolved["aggregation"] = json!(op);
-    Ok(json!({"keys":keys,"rows":rows,"numeric":numeric,"spec":resolved,"total":total}))
+    Ok(
+        json!({"groups":groups,"keys":keys,"rows":rows,"numeric":numeric,"spec":resolved,"total":total}),
+    )
+}
+
+// Apply the chart's generated predicate in the worker. Compute counts over
+// the whole selection before paging, preserving exact DuckDB decimals.
+pub(super) fn calculation(
+    db: &Connection,
+    schema: &Schema,
+    p: &Value,
+    filter: &str,
+) -> Result<Value> {
+    use super::sql::literal;
+    let (offset, limit, section) = crate::calculation::page(p)?;
+    let measure = p["sum"].as_str();
+    let name = measure
+        .or(p["group"].as_str())
+        .unwrap_or(&schema.columns[0]);
+    let column = schema.index(name)?;
+    let y = if let Some(key) = measure {
+        ensure!(schema.numeric(column), "Choose a numeric column");
+        ident(key)
+    } else {
+        "1".into()
+    };
+    let predicate = filter.strip_prefix("WHERE ").unwrap_or("TRUE");
+    let group = if let Some(key) = p["group"].as_str() {
+        schema.index(key)?;
+        let x = ident(key);
+        let category = crate::store::required(p, "category")?;
+        if p["blank"] == true {
+            format!("WHERE {x} IS NULL OR trim(CAST({x} AS VARCHAR))=''")
+        } else {
+            // Compare using the column type, not a formatted axis label.
+            format!("WHERE {x}={}", literal(category))
+        }
+    } else {
+        String::new()
+    };
+    let base = format!(
+        "WITH entries AS (SELECT _row AS n, {y} AS amount, CASE WHEN ({predicate}) IS NOT TRUE THEN 'filtered' WHEN {y} IS NULL THEN 'review' ELSE 'included' END AS status FROM data {group})"
+    );
+    let (_, items, _) = read(
+        db,
+        &format!(
+            "{base} SELECT count(*) FILTER (status='included'),count(*) FILTER (status='review'),count(*) FILTER (status='filtered'),sum(amount) FILTER (status='included') FROM entries"
+        ),
+        1,
+    )?;
+    let row = &items[0];
+    let counts = json!({"included":row[0],"review":row[1],"filtered":row[2]});
+    let (clause, total) = if section == "all" {
+        (
+            String::new(),
+            row[..3].iter().filter_map(Value::as_u64).sum::<u64>(),
+        )
+    } else {
+        (
+            format!("WHERE status={}", literal(section)),
+            counts[section].as_u64().unwrap_or_default(),
+        )
+    };
+    let (_, rows, _) = read(
+        db,
+        &format!(
+            "{base} SELECT n,amount,status FROM entries {clause} ORDER BY n LIMIT {limit} OFFSET {offset}"
+        ),
+        limit,
+    )?;
+    let has_more = offset.saturating_add(rows.len() as u64) < total;
+    let values=rows.iter().map(|v|json!({"row":v[0],"column":column,"name":format!("Row {}",v[0]),"value":v[1],"section":v[2],
+        "reason":match v[2].as_str(){Some("review")=>"Missing value",Some("filtered")=>"Search filter",_=>""}})).collect::<Vec<_>>();
+    Ok(
+        json!({"operation":if measure.is_some(){"sum"}else{"count"},"measure":measure,"value":if measure.is_some(){&row[3]}else{&row[0]},"counts":counts,"items":values,"offset":offset,"hasMore":has_more}),
+    )
 }
