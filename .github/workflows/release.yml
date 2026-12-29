@@ -53,6 +53,8 @@ jobs:
             echo "Installer pass $attempt"
             sudo installer -pkg target/downloads/Rowbin-*-arm64.pkg -target /
             codesign --verify --deep --strict /Applications/Rowbin.app
+            test "$(readlink /usr/local/bin/rowbin)" = /Applications/Rowbin.app/Contents/MacOS/rowbin
+            test -f /Applications/Rowbin.app/Contents/Frameworks/libpdfium.dylib
             cmp release/rowbin /usr/local/bin/rowbin
           done
           bun scripts/desktop/verify-release.ts /usr/local/bin/rowbin
