@@ -190,7 +190,7 @@ export function TemplateEditor({
         </p>
       )}
       <div className="rb-row">
-        <span className="template-local">Saved on this Mac</span>
+        <span className="template-local">Saved on this computer</span>
         <div className="spacer" />
         <button type="button" className="rb-btn" disabled={busy} onClick={() => close()}>
           Cancel
@@ -224,7 +224,7 @@ export function TemplateLibrary({ wb }: { wb: Workbench }) {
   async function remove(item: Template) {
     const answer = await wb.decide(
       "Delete template?",
-      `“${item.name}” will be removed from this Mac. Past actions will stay in Activity.`,
+      `“${item.name}” will be removed from this computer. Past actions will stay in Activity.`,
       ["Cancel", "Delete template"],
     );
     if (answer !== "Delete template") return;

@@ -63,7 +63,7 @@ export function Configure({ hub, project }: { hub: ProjectSpace; project?: Proje
     if (!project) return;
     const answer = await hub.wb.decide(
       "Remove project?",
-      `Remove “${project.name}”, its index, page, register and project activity from this Mac? Original files and file versions will stay in place.`,
+      `Remove “${project.name}”, its index, page, register and project activity from this computer? Original files and file versions will stay in place.`,
       ["Cancel", "Remove project"],
     );
     if (answer !== "Remove project") return;

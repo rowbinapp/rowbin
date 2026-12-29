@@ -16,6 +16,7 @@ import { Access, Setup } from "./Connections";
 import { invalidateModels, providerName } from "./modelChoices";
 import { ProviderCatalog, protocols, startProviderScreen } from "./ProviderCatalog";
 import { ProviderPicker } from "./ProviderPicker";
+import { credentialStore, windows } from "./platform";
 import { TemplateLibrary } from "./TemplateLibrary";
 import { IconButton, Modal } from "./ui";
 import type { Page, Workbench } from "./workbench";
@@ -270,7 +271,7 @@ function Providers({ wb }: { wb: Workbench }) {
                       ? "Installed"
                       : "Not found"
                   : p.keySet
-                    ? "Keychain"
+                    ? "Key saved"
                     : "No API key"}
               </span>
             </div>
@@ -519,7 +520,7 @@ function ProviderForm({
             </p>
           )}
           <label>
-            API key · stored in macOS Keychain
+            API key · stored in {credentialStore}
             <input
               type="password"
               autoComplete="off"
@@ -760,7 +761,7 @@ function Integrations({ wb, page }: { wb: Workbench; page: keyof typeof labels }
               Absolute executable path
               <input
                 required
-                placeholder="/usr/local/bin/…"
+                placeholder={windows ? "C:\\Program Files\\…" : "/usr/local/bin/…"}
                 value={draft.command ?? ""}
                 onChange={(e) => set({ ...draft, command: e.target.value })}
               />
@@ -796,7 +797,7 @@ function Integrations({ wb, page }: { wb: Workbench; page: keyof typeof labels }
         {page === "servers" && remote && (
           <>
             <label>
-              Bearer token · Keychain
+              Bearer token · {credentialStore}
               <input
                 type="password"
                 autoComplete="off"
@@ -831,7 +832,7 @@ function Integrations({ wb, page }: { wb: Workbench; page: keyof typeof labels }
         )}
         <p>
           Keep secrets out of URLs, arguments and descriptions. Settings and approval details are
-          saved on this Mac.
+          saved on this computer.
           {page === "servers" && draft.keySet
             ? " Remove the saved token before renaming this connection or changing transport."
             : ""}
@@ -860,7 +861,7 @@ function Integrations({ wb, page }: { wb: Workbench; page: keyof typeof labels }
                   (await wb.decide(
                     `Remove ${list[index].name}?`,
                     list[index].keySet
-                      ? "This deletes the saved Keychain token."
+                      ? "This deletes the saved token."
                       : "You can add it again later.",
                     ["Cancel", "Remove"],
                   )) === "Remove"

@@ -1,3 +1,4 @@
+import { shortcut } from "./platform";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./workspace.css";
@@ -168,7 +169,7 @@ function Header() {
         {wb.active?.meta.kind === "pdf" ? (
           <button
             type="button"
-            title="Export PDF (⌘S)"
+            title={`Export PDF (${shortcut("S")})`}
             className="rb-btn"
             onClick={() => wb.save()}
           >
@@ -188,7 +189,11 @@ function Header() {
               <div className="save-buttons">
                 <button
                   type="button"
-                  title={wb.active.meta.localVersion ? "Save local version (⌘S)" : "Save (⌘S)"}
+                  title={
+                    wb.active.meta.localVersion
+                      ? `Save local version (${shortcut("S")})`
+                      : `Save (${shortcut("S")})`
+                  }
                   className="rb-btn"
                   onClick={() => wb.save()}
                 >
@@ -197,7 +202,7 @@ function Header() {
                 </button>
                 <IconButton
                   icon={ChevronDown}
-                  label="Save As… (⇧⌘S)"
+                  label={`Save As… (${shortcut("S", true)})`}
                   onClick={() => wb.save(wb.active, true)}
                 />
               </div>
@@ -208,12 +213,12 @@ function Header() {
           type="button"
           className="rb-btn action-trigger"
           aria-label="Actions"
-          title="Actions (⌘J)"
+          title={`Actions (${shortcut("J")})`}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => wb.launch()}
         >
           <Zap size={14} />
-          Actions <kbd>⌘J</kbd>
+          Actions <kbd>{shortcut("J")}</kbd>
         </button>
         <button
           type="button"
@@ -222,7 +227,7 @@ function Header() {
           aria-description={`${wb.running} running, ${wb.reviewCount} to review`}
           aria-pressed={wb.activityOpen}
           onClick={wb.toggleActivity}
-          title="Agent Activity (⇧⌘J)"
+          title={`Agent Activity (${shortcut("J", true)})`}
         >
           {wb.running > 0 ? (
             <span className="spinner" aria-hidden="true" title={`${wb.running} running`} />
@@ -316,7 +321,7 @@ function StatusBar() {
                 ? "Disk conflict"
                 : doc.dirty
                   ? doc.written === doc.version
-                    ? "Draft on Mac"
+                    ? "Local draft"
                     : "Unsaved"
                   : doc.meta.localVersion
                     ? "Saved locally"

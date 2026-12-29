@@ -16,6 +16,7 @@ import {
   Table2,
 } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
+import { shortcut } from "../platform";
 import { IconButton } from "../ui";
 import type { ActivityFeed } from "../useActivityFeed";
 import type { Workbench } from "../workbench";
@@ -85,7 +86,7 @@ export function ProjectNavigation({ wb }: { wb: Workbench }) {
       {line("home", "Home", House, hub.home)}
       <button type="button" className="explorer-line" onClick={() => hub.open({ type: "search" })}>
         <Search size={16} />
-        Search<kbd>⌘K</kbd>
+        Search<kbd>{shortcut("K")}</kbd>
       </button>
       <button
         type="button"
@@ -232,7 +233,7 @@ export function ProjectHome({ wb }: { wb: Workbench }) {
             </span>
             <span className="local-caption">
               <LockKeyhole size={12} />
-              Indexed on this Mac
+              Indexed on this computer
             </span>
           </span>
           <span className="rb-btn">

@@ -331,7 +331,7 @@ export class Workbench {
           doc.meta = {
             ...doc.meta,
             path: move.to,
-            name: move.to.split("/").at(-1) ?? doc.meta.name,
+            name: basename(move.to),
           };
           doc.notice = "Moved by an MCP client.";
         }
@@ -497,8 +497,8 @@ export class Workbench {
         const action = await this.decide(
           `Close ${doc.meta.name}?`,
           doc.meta.localVersion
-            ? "Save changes as a local version or keep the draft on this Mac. Your original stays unchanged."
-            : "Save changes to the original file or keep the draft on this Mac for later.",
+            ? "Save changes as a local version or keep the draft on this computer. Your original stays unchanged."
+            : "Save changes to the original file or keep the draft on this computer for later.",
           ["Cancel", "Discard", "Keep draft", "Save"],
         );
         if (action === "Cancel") return;
