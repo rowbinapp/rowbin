@@ -1,8 +1,25 @@
 # Rowbin desktop
 
 This repository contains the Rust workspace, native Mac shell, frontend and browser
-tests. Use the root Bun and Cargo lockfiles. The separate `rowbin-docs` repository
-holds the manual and product roadmap. Keep desktop builds independent of it.
+tests. Use the root Bun and Cargo lockfiles. The manual and roadmap live in a
+separate, local-only `rowbin-docs` repository. Desktop builds must work without it.
+
+## Project memory (Hindsight)
+
+Use the `hindsight` MCP server at `hindsight.traivy.stream` with `bank_id="rowbin"`
+on every call. If unavailable, continue locally and report any missed update.
+Never fall back to another bank.
+
+- Before substantial work, use `recall` with a focused question about the affected
+  feature or decision. Check results against current instructions, code and tests.
+- Before finishing, record verified decisions, workflow changes or fixes that
+  prevent recurring mistakes. Skip routine edits and unchanged facts.
+- Reuse one `document_id` per topic, such as `desktop-agent-tools`. Read the current
+  note with `get_document` before revising it. Use `sync_retain` to write the full
+  updated summary with the rationale, a verification step and a repo-relative
+  path or commit. Preserve still-valid facts. Check the result with `recall`.
+- Keep both queries and notes free of secrets, personal data, user files, raw
+  prompts, logs, source code and the contents of `rowbin-docs`.
 
 ## Development
 
