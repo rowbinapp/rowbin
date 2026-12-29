@@ -46,6 +46,19 @@ jobs:
       - run: bun run test:e2e
       - run: bun run build
       - run: bun run release:assets
+      - name: Check installation and reinstallation on the disposable runner
+        run: |
+          test ! -e /Applications/Rowbin.app && test ! -e /usr/local/bin/rowbin
+          for attempt in 1 2; do
+            echo "Installer pass $attempt"
+            sudo installer -pkg target/downloads/Rowbin-*-arm64.pkg -target /
+            codesign --verify --deep --strict /Applications/Rowbin.app
+            cmp release/rowbin /usr/local/bin/rowbin
+          done
+          bun scripts/desktop/verify-release.ts /usr/local/bin/rowbin
+          sudo rm /usr/local/bin/rowbin
+          sudo rm -rf /Applications/Rowbin.app
+          sudo pkgutil --forget app.rowbin.desktop.local
       - uses: actions/upload-artifact@v7
         with:
           name: mac-arm64

@@ -14,6 +14,10 @@ bunx --no-install tauri build --bundles app --no-sign
 app=target/release/bundle/macos/Rowbin.app
 bash scripts/desktop/package-pdf.sh "$app"
 cli="$app/Contents/MacOS/rowbin"
+cmp -s target/release/rowbin "$cli" || {
+  echo "The bundled CLI differs from the release build. Stop concurrent development builds and retry." >&2
+  exit 1
+}
 bun scripts/desktop/notices.ts "$app/Contents/Resources/Notices.txt"
 codesign --force --sign - --identifier app.rowbin.cli "$cli"
 codesign --force --sign - "$app"
