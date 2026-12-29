@@ -12,8 +12,11 @@ import {
   Wrench,
   X,
 } from "lucide-react";
+import { useEffect, useState } from "react";
 import { running, Turn } from "./Activity";
-import { basename, clientName, type JobSummary } from "./bridge";
+import { connectionStatus } from "./agentClients";
+import { basename, clientName, type JobSummary, rpc } from "./bridge";
+import type { List, Share } from "./Connections";
 import { Review } from "./Results";
 import { ToolRequest } from "./ToolRequest";
 import { IconButton, Loader } from "./ui";
@@ -219,6 +222,48 @@ function Feed({ wb, feed }: { wb: Workbench; feed?: ActivityFeed }) {
   );
 }
 
+function AgentConnections({ wb }: { wb: Workbench }) {
+  const [shares, update] = useState<Share[]>([]);
+  const editing =
+    wb.preferences === "access" ||
+    wb.setupStep === "agents" ||
+    wb.projects.modal?.type === "create";
+  useEffect(() => {
+    if (editing) return;
+    let active = true;
+    void rpc<List>("shareList")
+      .then((list) => {
+        if (active) update(list.items);
+      })
+      .catch(() => {
+        if (active) update([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [editing]);
+  if (!shares.length) return null;
+  return (
+    <details className="activity-connections">
+      <summary>Agent connections ({shares.length})</summary>
+      {shares.map((s) => (
+        <button
+          key={s.id}
+          type="button"
+          className="rb-row"
+          onClick={() => wb.configure("access")}
+          title={s.root}
+        >
+          <span className="ellipsis">
+            {clientName(s.client)} · {basename(s.root)}
+          </span>
+          <span className="spacer" />
+          {connectionStatus(s, wb.verifiedShares)}
+        </button>
+      ))}
+    </details>
+  );
+}
 export default function AgentActivity({ wb, feed }: { wb: Workbench; feed?: ActivityFeed }) {
   const id = wb.jobId;
   return (
@@ -261,7 +306,10 @@ export default function AgentActivity({ wb, feed }: { wb: Workbench; feed?: Acti
         ) : wb.toolForm ? (
           <ToolRequest wb={wb} close={() => wb.openActivity()} show={(id) => wb.openActivity(id)} />
         ) : (
-          <Feed wb={wb} feed={feed} />
+          <>
+            <AgentConnections wb={wb} />
+            <Feed wb={wb} feed={feed} />
+          </>
         )}
       </div>
     </>

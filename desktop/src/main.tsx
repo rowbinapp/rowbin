@@ -303,10 +303,10 @@ function FileView({ doc }: { doc: Session }) {
             active={active}
             save={() => wb.save(doc)}
             report={wb.report}
-            inspect={() => wb.launch("sql")}
+            inspect={wb.features.sql ? () => wb.launch("sql") : undefined}
             ask={() => wb.launch("ask")}
             calculation={wb.showCalculation}
-            chart={() => wb.launch("chart")}
+            chart={wb.features.charts ? () => wb.launch("chart") : undefined}
             change={(ops) => wb.change(doc, ops)}
           />
         </Suspense>
@@ -427,7 +427,7 @@ function App() {
           }}
           wide
         >
-          <NewFile create={(k) => wb.create(k)} />
+          <NewFile wb={wb} />
         </Modal>
       )}
       {wb.actions && (

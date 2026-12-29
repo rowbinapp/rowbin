@@ -27,13 +27,15 @@ export function parentFolder(path: string) {
   return path.slice(0, split) || "/";
 }
 export function pathInside(path: string, root: string) {
-  const isWin = !!windowsRoot(root) || !!windowsRoot(path);
-  const sep = isWin ? "\\" : "/";
-  const normalize = (value: string) => {
-    const clean = isWin ? value.replaceAll("/", "\\") : value;
-    return isWin ? clean.toLowerCase() : clean;
-  };
-  const target = normalize(path);
-  const base = normalize(root).replace(isWin ? /\\+$/ : /\/+$/, "");
-  return target.startsWith(`${base}${sep}`);
+  if (!root) return false;
+  if (!windowsRoot(root.replaceAll("/", "\\")))
+    return path.startsWith(`${root.replace(/\/+$/, "")}/`);
+  // A native picker and the service can return different prefixes for the same path.
+  const normalize = (value: string) =>
+    value
+      .replaceAll("/", "\\")
+      .toLowerCase()
+      .replace(/^\\\\\?\\unc\\/, "\\\\")
+      .replace(/^\\\\\?\\([a-z]:\\)/, "$1");
+  return normalize(path).startsWith(`${normalize(root).replace(/\\+$/, "")}\\`);
 }

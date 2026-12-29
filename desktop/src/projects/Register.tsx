@@ -162,7 +162,7 @@ function Actions({
   return (
     <div className="register-actions">
       <span>{records.length} selected</span>
-      {!!eligible.length && (
+      {hub.wb.features.register && !!eligible.length && (
         <button
           type="button"
           className="rb-btn"
@@ -305,17 +305,19 @@ export function Register({
           <strong className="ellipsis">{view.name}</strong>
           <span className="muted">{data?.total ?? ""}</span>
           <div className="spacer" />
-          <button
-            type="button"
-            className="link rb-row"
-            onClick={() => hub.go(project.id, "register", view.id)}
-          >
-            Open register <ArrowUpRight size={14} />
-          </button>
+          {hub.wb.features.register && (
+            <button
+              type="button"
+              className="link rb-row"
+              onClick={() => hub.go(project.id, "register", view.id)}
+            >
+              Open register <ArrowUpRight size={14} />
+            </button>
+          )}
         </div>
       ) : (
         <>
-          {!review && !documents && !project.layout.fields.length && (
+          {hub.wb.features.register && !review && !documents && !project.layout.fields.length && (
             <div className="register-intro rb-row">
               <Columns3 size={18} />
               <span>
@@ -329,7 +331,7 @@ export function Register({
             </div>
           )}
           <div className="register-tools project-form">
-            {!documents && !review && (
+            {hub.wb.features.register && !documents && !review && (
               <>
                 {viewChooser}
                 <button
@@ -368,12 +370,14 @@ export function Register({
                 hub.setRegisterOptions({ kind: v || undefined });
               }}
             />
-            {!review && !documents && (
+            {hub.wb.features.register && !review && !documents && (
               <>
-                <button type="button" className="rb-btn" onClick={() => hub.wb.launch("sql")}>
-                  <Database size={14} />
-                  SQL
-                </button>
+                {hub.wb.features.sql && (
+                  <button type="button" className="rb-btn" onClick={() => hub.wb.launch("sql")}>
+                    <Database size={14} />
+                    SQL
+                  </button>
+                )}
                 <label className="register-export" title="Export current view">
                   <Download size={15} />
                   <select
@@ -519,7 +523,7 @@ export function Register({
                               ) : null}
                             </button>
                           )}
-                          {field && !embed && (
+                          {hub.wb.features.register && field && !embed && (
                             <IconButton
                               label={`Edit field ${field.label}`}
                               icon={Ellipsis}
@@ -535,7 +539,7 @@ export function Register({
                       <th>Sections</th>
                       <th>Location</th>
                     </>
-                  ) : !embed && !review ? (
+                  ) : hub.wb.features.register && !embed && !review ? (
                     <th>
                       <button
                         type="button"
@@ -558,7 +562,12 @@ export function Register({
                     <Fragment key={r.id}>
                       {nextGroup && (
                         <tr className="group-caption">
-                          <th colSpan={visible.length + (embed ? 0 : review ? 1 : 2)}>
+                          <th
+                            colSpan={
+                              visible.length +
+                              (embed ? 0 : review || !hub.wb.features.register ? 1 : 2)
+                            }
+                          >
                             {group || "Unassigned"}
                           </th>
                         </tr>
@@ -634,7 +643,7 @@ export function Register({
                               <span className="path-label ellipsis">{r.error || r.path}</span>
                             </td>
                           </>
-                        ) : !embed && !review ? (
+                        ) : hub.wb.features.register && !embed && !review ? (
                           <td />
                         ) : null}
                       </tr>

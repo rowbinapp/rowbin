@@ -40,9 +40,9 @@ export interface EditorProps {
   active: boolean;
   save: () => void;
   report: (e: unknown) => void;
-  inspect: () => void;
+  inspect?: () => void;
   ask: () => void;
-  chart: () => void;
+  chart?: () => void;
   calculation: (request: import("./Calculation").CalculationRequest) => void;
   change: (ops: unknown[]) => Promise<void>;
 }

@@ -155,9 +155,14 @@ export default function WorkbookEditor({ doc, save, report, chart, inspect }: Ed
       <div className="rb-tools workbook-tools" role="toolbar" aria-label="Workbook tools">
         <span className="sheet-name">{doc.selection.sheet || "Workbook"}</span>
         <span className="divider" />
+        {chart && (
+          <button type="button" className="rb-btn" disabled={!hydrated} onClick={chart}>
+            <ChartColumn size={14} />
+            Chart
+          </button>
+        )}
         {(
           [
-            ["Chart", ChartColumn],
             ["Sort", ArrowDownAZ],
             ["Filter", Filter],
             ["Freeze panes", PanelTop],
@@ -170,7 +175,7 @@ export default function WorkbookEditor({ doc, save, report, chart, inspect }: Ed
             key={name}
             className="rb-btn"
             disabled={!hydrated}
-            onClick={() => (name === "Chart" ? chart() : setDialog(name))}
+            onClick={() => setDialog(name)}
           >
             <Icon size={14} />
             {name}
@@ -185,10 +190,12 @@ export default function WorkbookEditor({ doc, save, report, chart, inspect }: Ed
             void api.current?.recalculate().catch(report);
           }}
         />
-        <button type="button" className="rb-btn" disabled={!hydrated} onClick={inspect}>
-          <Database size={14} />
-          SQL
-        </button>
+        {inspect && (
+          <button type="button" className="rb-btn" disabled={!hydrated} onClick={inspect}>
+            <Database size={14} />
+            SQL
+          </button>
+        )}
       </div>
       <div
         className="office-frame workbook-frame"

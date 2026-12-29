@@ -1,6 +1,6 @@
 import { Folder, FolderPlus, Pause, Play, Plus, RefreshCw, Trash2, X } from "lucide-react";
-import { useState } from "react";
-import { asError, basename, chooseFolder } from "../bridge";
+import { useEffect, useState } from "react";
+import { asError, basename, chooseFolder, clientName, rpc } from "../bridge";
 import { IconButton, Modal } from "../ui";
 import { type Project, type ProjectSpace, projectCall } from "./model";
 import { ScanLabel } from "./Navigation";
@@ -30,13 +30,49 @@ export function useAction() {
     ) : null,
   };
 }
-export function Configure({ hub, project }: { hub: ProjectSpace; project?: Project }) {
+type Candidate = {
+  id: string;
+  version: string;
+  client: string;
+  root: string;
+  name: string;
+  read: string;
+  write: string;
+};
+export function Configure({
+  hub,
+  project,
+  starter,
+}: {
+  hub: ProjectSpace;
+  project?: Project;
+  starter?: "invoices";
+}) {
+  const [invoice, chooseInvoice] = useState(starter === "invoices");
   const [name, write] = useState(project?.name ?? "");
   const [roots, folders] = useState(project?.roots ?? []);
   const [ignored, exclude] = useState(project?.ignored.join("\n") ?? "");
   const [languages, ocr] = useState(project?.layout.languages ?? "eng,rus");
   const [version] = useState(project?.version);
   const { act, error, pending } = useAction();
+  const [available, setAvailable] = useState<{ roots: string[]; items: Candidate[] }>();
+  const [selected, select] = useState<string[]>([]);
+  const candidates = available?.roots === roots ? available.items : [];
+  useEffect(() => {
+    if (project || !roots.length) return;
+    let alive = true;
+    select([]);
+    void rpc<Candidate[]>("shareCandidates", { roots })
+      .then((items) => {
+        if (alive) setAvailable({ roots, items });
+      })
+      .catch(() => {
+        if (alive) setAvailable(undefined);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [project, roots]);
   async function add() {
     const folder = await chooseFolder();
     if (!folder || roots.includes(folder)) return;
@@ -56,8 +92,23 @@ export function Configure({ hub, project }: { hub: ProjectSpace; project?: Proje
     };
     const next = project
       ? await hub.call<Project>("configure", { ...body, version })
-      : await projectCall<Project>("create", body);
-    await hub.navigate(next.id, project ? hub.page : "overview", project ? hub.view : "all");
+      : await projectCall<Project>("create", {
+          ...body,
+          starter: invoice ? "invoices" : undefined,
+        });
+    const notices: string[] = [];
+    if (!project)
+      for (const agent of candidates.filter((a) => selected.includes(a.id))) {
+        try {
+          await rpc("shareAddProject", { id: agent.id, version: agent.version, project: next.id });
+          notices.push(`Restart ${clientName(agent.client)} to refresh project tools.`);
+        } catch (e) {
+          notices.push(`${clientName(agent.client)} could not be added. ${asError(e)}`);
+        }
+      }
+    const page = invoice ? "register" : hub.landingPage;
+    await hub.navigate(next.id, project ? hub.page : page, project ? hub.view : "all");
+    if (notices.length) hub.wb.say(notices.join(" "));
   }
   async function remove() {
     if (!project) return;
@@ -81,10 +132,29 @@ export function Configure({ hub, project }: { hub: ProjectSpace; project?: Proje
           void act(save);
         }}
       >
+        {!project && hub.wb.features.invoices && (
+          <label className="project-field">
+            Project starter
+            <select
+              value={invoice ? "invoices" : "blank"}
+              onChange={(e) => chooseInvoice(e.target.value === "invoices")}
+              disabled={pending}
+            >
+              <option value="blank">Blank project</option>
+              <option value="invoices">Invoice register</option>
+            </select>
+            {invoice && (
+              <small>
+                Adds supplier, invoice number, invoice date, due date, total and currency. Enter
+                values manually or preview extraction later.
+              </small>
+            )}
+          </label>
+        )}
         <label className="project-field">
           Project name
           <input
-            placeholder="Supplier agreements"
+            placeholder={invoice ? "Vendor invoices" : "Supplier agreements"}
             maxLength={140}
             required
             value={name}
@@ -121,6 +191,35 @@ export function Configure({ hub, project }: { hub: ProjectSpace; project?: Proje
           Search and OCR run locally. Rowbin will check these folders for changes and suggest
           updates. Originals stay where they are.
         </p>
+        {!!candidates.length && (
+          <fieldset className="agent-project" disabled={pending}>
+            <legend>Share project data with agents</legend>
+            <p className="muted">
+              Include the register and project page in selected MCP connections.
+            </p>
+            {candidates.map((a) => (
+              <label key={a.id}>
+                <input
+                  type="checkbox"
+                  checked={selected.includes(a.id)}
+                  onChange={() =>
+                    select(
+                      selected.includes(a.id)
+                        ? selected.filter((id) => id !== a.id)
+                        : [...selected, a.id],
+                    )
+                  }
+                />
+                <span>
+                  {clientName(a.client)} · {a.name}
+                  <small>
+                    {a.root} · Read: {a.read} · Change: {a.write}
+                  </small>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        )}
         <details className="project-options">
           <summary>Exclusions and OCR</summary>
           <label className="project-field">

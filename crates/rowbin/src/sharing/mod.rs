@@ -1,6 +1,7 @@
 //! Grants are attached by the stdio server, never taken from tool arguments.
 //! The workspace broker is authoritative even when a client caches tools.
 mod clients;
+mod discovery;
 pub(crate) mod files;
 pub(crate) mod task;
 use crate::{
@@ -77,12 +78,15 @@ fn save(db: &Store, p: &Value) -> Result<Value> {
     let root = Path::new(required(p, "root")?).canonicalize()?;
     let folder = identity(&root)?;
     let client = required(p, "client")?;
-    ensure!(
-        matches!(client, "codex" | "claude" | "custom"),
-        "Unknown client"
-    );
+    ensure!(discovery::known(client), "Unknown client");
+    let guided = p["op"] == "shareConnect";
+    ensure!(!guided || p["id"].is_null(), "Choose a new connection");
+    let mut manual = !discovery::direct(client) || (guided && p["manual"] == true);
+    let mut pinned = guided && std::env::var_os("ROWBIN_HOME").is_some();
     let id = if let Some(id) = p["id"].as_str() {
         let old = stored(db, id)?;
+        manual = old["manual"] == true || !discovery::direct(client);
+        pinned = old["pinnedProfile"] == true;
         ensure!(
             old["client"] == client && old["root"] == json!(root) && old["version"] == p["version"],
             "Share changed. Reload before editing."
@@ -123,9 +127,33 @@ fn save(db: &Store, p: &Value) -> Result<Value> {
             selected[kind][name] = json!(crate::store::hash(entry.to_string().as_bytes()));
         }
     }
-    let body = json!({"id":id,"version":uid(),"client":client,"name":format!("rowbin-{}",&id[..12]),"root":root,"folder":folder,"policy":policy,"projects":projects,"selected":selected});
+    let body = json!({
+        "id":id, "version":uid(), "client":client, "name":format!("rowbin-{}",&id[..12]),
+        "root":root, "folder":folder, "policy":policy, "projects":projects,
+        "selected":selected, "manual":manual, "pinnedProfile":pinned
+    });
     let mut conn = db.db()?;
     let tx = conn.transaction()?;
+    if guided && client != "custom" {
+        let duplicate: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM shares WHERE json_extract(body,'$.client')=?
+                AND json_extract(body,'$.root')=?)",
+            params![client, root.to_str()],
+            |r| r.get(0),
+        )?;
+        ensure!(
+            !duplicate,
+            "Already shared with this agent. Manage the connection in MCP access."
+        );
+    }
+    if let Some(id) = p["id"].as_str() {
+        let current: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM shares WHERE id=? AND json_extract(body,'$.version')=?)",
+            params![id, p["version"].as_str()],
+            |r| r.get(0),
+        )?;
+        ensure!(current, "Share changed. Reload before editing.");
+    }
     forget_drafts(&tx, &id)?;
     tx.execute(
         "INSERT OR REPLACE INTO shares VALUES(?,?)",
@@ -141,10 +169,126 @@ fn forget_drafts(db: &rusqlite::Connection, id: &str) -> Result<()> {
     )?;
     Ok(())
 }
+fn candidates(db: &Store, p: &Value) -> Result<Value> {
+    let roots = projects::roots(p)?;
+    let grants = crate::store::json_rows(
+        &*db.db()?,
+        "SELECT body FROM shares ORDER BY rowid DESC",
+        [],
+    )?;
+    let mut out = vec![];
+    for g in grants {
+        let root = Path::new(required(&g, "root")?);
+        if g["policy"]["projectRead"] != "deny"
+            && roots.iter().all(|r| r.starts_with(root))
+            && identity(root).is_ok_and(|f| f == g["folder"])
+        {
+            out.push(json!({
+                "id":g["id"], "client":g["client"], "version":g["version"],
+                "name":g["name"], "root":root,
+                "write":g["policy"]["projectWrite"], "read":g["policy"]["projectRead"]
+            }));
+        }
+    }
+    Ok(json!(out))
+}
+// Adding a project is opt-in. Don't use the general permissions editor here:
+// it invalidates jobs and deletes draft charts.
+fn add_project(db: &Store, p: &Value) -> Result<Value> {
+    let id = required(p, "id")?;
+    let project = required(p, "project")?;
+    let mut g = grant(db, id)?;
+    ensure!(
+        g["version"] == p["version"] && g["policy"]["projectRead"] != "deny",
+        "Share changed. Review MCP access."
+    );
+    projects::check_access(
+        db,
+        &json!({"project":project,"projectGrant":project,"origin":g["root"]}),
+    )?;
+    let mut conn = db.db()?;
+    let tx = conn.transaction()?;
+    let busy: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM jobs WHERE status IN ('running','waiting')
+            AND json_extract(request,'$.share')=?1)
+         OR EXISTS(SELECT 1 FROM charts WHERE status='draft'
+            AND json_extract(owner,'$.share')=?1)",
+        [id],
+        |r| r.get(0),
+    )?;
+    ensure!(
+        !busy,
+        "Finish pending work or chart reviews, then add the project in MCP access."
+    );
+    let projects = g["projects"].as_array_mut().context("Invalid connection")?;
+    if !projects.contains(&json!(project)) {
+        projects.push(json!(project));
+    }
+    g["version"] = json!(uid());
+    ensure!(
+        tx.execute(
+            "UPDATE shares SET body=? WHERE id=? AND json_extract(body,'$.version')=?",
+            params![g.to_string(), id, p["version"].as_str()]
+        )? == 1,
+        "Share changed. Review MCP access."
+    );
+    tx.commit()?;
+    Ok(json!(true))
+}
+async fn revoke(runtime: &Runtime, g: &Value) -> Result<Value> {
+    let id = required(g, "id")?;
+    {
+        let mut conn = runtime.store.db()?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM shares WHERE id=? AND json_extract(body,'$.version')=?",
+            params![id, g["version"].as_str()],
+        )?;
+        ensure!(
+            !tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM shares WHERE id=?)",
+                [id],
+                |row| row.get::<_, bool>(0)
+            )?,
+            "Connection changed. Reload MCP access."
+        );
+        forget_drafts(&tx, id)?;
+        tx.commit()?;
+    }
+    runtime.cancel_share(id).await?;
+    clients::remove(&runtime.store, g).await
+}
+
 pub(crate) async fn dispatch(runtime: &Runtime, p: &Value) -> Result<Value> {
     let db = &runtime.store;
     let op = required(p, "op")?;
     match op {
+        "shareClients" => return discovery::list(db),
+        "shareCandidates" => return candidates(db, p),
+        "shareAddProject" => return add_project(db, p),
+        "shareConnect" => {
+            let g = save(db, p)?;
+            let id = required(&g, "id")?;
+            let checked = clients::verify(db, &g, true).await.and_then(|result| {
+                ensure!(
+                    grant(db, id)?["version"] == g["version"],
+                    "Connection changed during setup. Check MCP access."
+                );
+                Ok(result)
+            });
+            match checked {
+                Ok(mut result) => {
+                    result["share"] = g;
+                    return Ok(result);
+                }
+                Err(err) => {
+                    // A concurrent revoke may have completed before the client wrote
+                    // its entry. Clean up that entry too, but never a revised grant.
+                    revoke(runtime, &g).await?;
+                    return Err(err);
+                }
+            }
+        }
         "shareTask" => {
             let db = db.clone();
             let input = p.clone();
@@ -178,21 +322,13 @@ pub(crate) async fn dispatch(runtime: &Runtime, p: &Value) -> Result<Value> {
         "shareRemove" => {
             let id = required(p, "id")?;
             let g = stored(db, id)?;
-            {
-                let mut conn = db.db()?;
-                let tx = conn.transaction()?;
-                tx.execute("DELETE FROM shares WHERE id=?", [id])?;
-                forget_drafts(&tx, id)?;
-                tx.commit()?;
-            }
-            runtime.cancel_share(id).await?;
-            return clients::remove(db, &g).await;
+            return revoke(runtime, &g).await;
         }
         _ => (),
     }
     let g = grant(db, required(p, "id")?)?;
     match op {
-        "shareInstall" | "shareVerify" => clients::verify(db, g, op == "shareInstall").await,
+        "shareInstall" | "shareVerify" => clients::verify(db, &g, op == "shareInstall").await,
         "shareCatalog" => Ok(json!(tools(&g))),
         "shareCall" => {
             let mut out = invoke(runtime, &g, required(p, "tool")?, p["arguments"].clone()).await?;

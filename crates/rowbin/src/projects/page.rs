@@ -2,10 +2,25 @@
 //! page or approve its own changes. The stored diff is also the approval input.
 use super::*;
 
-pub(super) fn initial() -> Value {
-    json!({"fields":[],"views":[],"languages":"eng,rus","blocks":[
-        {"type":"text","id":uid(),"text":""},{"type":"view","id":uid(),"view":"all"}
-    ]})
+pub(super) fn initial(p: &Value) -> Result<Value> {
+    let fields = match p.get("starter") {
+        None => json!([]),
+        Some(starter) if starter == "invoices" => json!([
+            {"id":"supplier","label":"Supplier","type":"text"},
+            {"id":"invoice_number","label":"Invoice number","type":"text"},
+            {"id":"invoice_date","label":"Invoice date","type":"date","instruction":"Use the issue date, not the due date."},
+            {"id":"due_date","label":"Due date","type":"date"},
+            {"id":"total","label":"Total","type":"currency","currencyField":"currency"},
+            {"id":"currency","label":"Currency","type":"text","instruction":"Use the three-letter currency code printed on the invoice."}
+        ]),
+        Some(_) => bail!("Unknown project starter"),
+    };
+    let layout = json!({
+        "fields":fields,"views":[],"languages":crate::pdf::languages(p)?.replace('+', ","),
+        "blocks":[{"type":"text","id":uid(),"text":""},{"type":"view","id":uid(),"view":"all"}]
+    });
+    validate(&layout)?;
+    Ok(layout)
 }
 pub(super) fn identifier(s: &str) -> Result<&str> {
     ensure!(

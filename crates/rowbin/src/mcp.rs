@@ -614,7 +614,18 @@ async fn connect(cfg: &Value) -> Result<RunningService<RoleClient, ()>> {
     }
     let mut cmd = tokio::process::Command::new(required(cfg, "command")?);
     cmd.env_clear().args(args(cfg)?);
-    for k in ["PATH", "HOME", "LANG", "TMPDIR", "USER", "ROWBIN_HOME"] {
+    for k in [
+        "PATH",
+        "HOME",
+        "LANG",
+        "TMPDIR",
+        "USER",
+        "ROWBIN_HOME",
+        #[cfg(windows)]
+        "LOCALAPPDATA",
+        #[cfg(windows)]
+        "SystemRoot",
+    ] {
         if let Some(v) = std::env::var_os(k) {
             cmd.env(k, v);
         }

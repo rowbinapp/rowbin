@@ -387,7 +387,7 @@ export function RecordDetail({
                       ? "This value was entered manually."
                       : "No matching quote or cell."}
                   </p>
-                  {row.state === "ready" && active.type !== "link" && (
+                  {hub.wb.features.register && row.state === "ready" && active.type !== "link" && (
                     <button
                       type="button"
                       className="link"
@@ -402,18 +402,20 @@ export function RecordDetail({
               )}
             </div>
           ) : (
-            <div className="project-empty">
-              <h3>No fields yet</h3>
-              <p>Choose the information you want to collect from this document.</p>
-              <button
-                type="button"
-                disabled={row.state !== "ready"}
-                className="rb-btn"
-                onClick={() => hub.open({ type: "extract", files: [file] })}
-              >
-                Extract fields
-              </button>
-            </div>
+            hub.wb.features.register && (
+              <div className="project-empty">
+                <h3>No fields yet</h3>
+                <p>Choose the information you want to collect from this document.</p>
+                <button
+                  type="button"
+                  disabled={row.state !== "ready"}
+                  className="rb-btn"
+                  onClick={() => hub.open({ type: "extract", files: [file] })}
+                >
+                  Extract fields
+                </button>
+              </div>
+            )
           )}
         </>
       )}

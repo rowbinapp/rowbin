@@ -268,26 +268,30 @@ export default function DatasetViewer({ doc, inspect, chart, report, calculation
             Cancel {exporting ? "export" : ""}
           </button>
         )}
-        <button
-          type="button"
-          className="rb-btn"
-          onClick={inspect}
-          disabled={!ready}
-          title="Open the current view in the SQL editor"
-        >
-          <Database size={14} />
-          SQL
-        </button>
-        <button
-          type="button"
-          className="rb-btn"
-          onClick={chart}
-          disabled={!ready || !page?.matched}
-          title="Chart all matching rows"
-        >
-          <ChartColumn size={15} />
-          Create chart
-        </button>
+        {inspect && (
+          <button
+            type="button"
+            className="rb-btn"
+            onClick={inspect}
+            disabled={!ready}
+            title="Open the current view in the SQL editor"
+          >
+            <Database size={14} />
+            SQL
+          </button>
+        )}
+        {chart && (
+          <button
+            type="button"
+            className="rb-btn"
+            onClick={chart}
+            disabled={!ready || !page?.matched}
+            title="Chart all matching rows"
+          >
+            <ChartColumn size={15} />
+            Create chart
+          </button>
+        )}
       </div>
       {message && (
         <div className="dataset-notice" role="status">

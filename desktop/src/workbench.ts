@@ -19,9 +19,17 @@ import type { ChartRequest, ChartSummary } from "./charts";
 import { copyLink, navigateLink } from "./deepLinks";
 import { ProjectSpace } from "./projects/model";
 import { Session } from "./session";
+import { fullWorkspace, type WorkspaceFeatures } from "./workspaceFeatures";
 
 export type ReviewAction = "reject" | "keep" | "copy" | "replace";
-export type Page = "setup" | "access" | "providers" | "servers" | "commands" | "templates";
+export type Page =
+  | "features"
+  | "setup"
+  | "access"
+  | "providers"
+  | "servers"
+  | "commands"
+  | "templates";
 function copyName(path: string) {
   return path.replace(/(\.[^./]+)$/, " - copy$1");
 }
@@ -45,7 +53,32 @@ export class Workbench {
   directory = "";
   files: FileItem[] = [];
   settings?: Settings;
+  initializing = true;
+  setupStep?: "workspace" | "agents";
+  // Verification is local to this session and to the exact permissions reviewed.
+  readonly verifiedShares = new Map<string, string>();
   preferences?: Page;
+  get workspace() {
+    const saved = this.settings?.workspaceFeatures;
+    return saved?.onboarded ? saved : fullWorkspace;
+  }
+  get features() {
+    return this.workspace.tools;
+  }
+  private featureRevision = 0;
+  async saveFeatures(value: WorkspaceFeatures, continueSetup = false) {
+    if (!this.settings) throw Error("Wait for workspace settings to load.");
+    const saved = await rpc<WorkspaceFeatures>("setSettings", { name: "workspaceFeatures", value });
+    this.featureRevision++;
+    this.setupStep = continueSetup ? "agents" : undefined;
+    this.settings = { ...this.settings, workspaceFeatures: saved };
+    if (!saved.tools.register && this.projects.page === "register") {
+      this.projects.page = "documents";
+      this.projects.view = "all";
+      this.projects.registerOptions = {};
+    }
+    this.notify();
+  }
   history?: Session;
   private narrow = window.matchMedia("(max-width: 1080px)");
   get explorerVisible() {
@@ -210,11 +243,14 @@ export class Workbench {
       this.notify();
     });
   setup = async () => {
+    const revision = this.featureRevision;
     const [recent, settings] = await Promise.all([
       rpc<FileItem[]>("recent"),
       rpc<Settings>("settings"),
     ]);
     this.recent = recent;
+    if (revision !== this.featureRevision && this.settings)
+      settings.workspaceFeatures = this.settings.workspaceFeatures;
     this.settings = settings;
     this.notify();
   };
@@ -247,7 +283,7 @@ export class Workbench {
       return;
     }
     if (!saved) return;
-    if (saved.directory) {
+    if (typeof saved.directory === "string" && saved.directory) {
       try {
         const files = await rpc<FileItem[]>("list", { path: saved.directory });
         this.directory = saved.directory;
@@ -257,8 +293,9 @@ export class Workbench {
         // Folder may have been moved or removed since last run.
       }
     }
-    const paths = (saved.tabs ?? []).filter((p): p is string => typeof p === "string" && !!p);
+    const paths = Array.isArray(saved.tabs) ? saved.tabs : [];
     for (const path of paths) {
+      if (typeof path !== "string" || !path) continue;
       if (this.tabs.some((t) => t.path === path)) continue;
       try {
         const file = await rpc<OpenFile>("open", { path });
@@ -275,7 +312,11 @@ export class Workbench {
   }
   async connect() {
     await this.run(this.setup);
-    await this.restoreSession();
+    // New profiles start in workspace setup. Older profiles have no feature setting.
+    if (this.settings && this.settings.workspaceFeatures?.onboarded !== false)
+      await this.restoreSession();
+    this.initializing = false;
+    this.notify();
     const stop = await bindNative(
       this.handleOpen,
       async () => {

@@ -251,6 +251,7 @@ pub async fn manage(db: &Store, op: &str, p: &Value) -> Result<Value> {
                 result["servers"] = db.setting("servers")?;
                 result["commands"] = db.setting("commands")?;
                 result["templates"] = crate::templates::all(db)?;
+                result["workspaceFeatures"] = db.setting("workspaceFeatures")?;
             }
             return Ok(result);
         }
@@ -284,6 +285,32 @@ pub async fn manage(db: &Store, op: &str, p: &Value) -> Result<Value> {
         }
         "setSettings" => {
             let key = required(p, "name")?;
+            if key == "workspaceFeatures" {
+                let value = &p["value"];
+                let switches = &value["tools"];
+                let keys = ["invoices", "register", "spreadsheets", "charts", "sql"];
+                ensure!(
+                    value["onboarded"] == true
+                        && value.as_object().is_some_and(|obj| obj.len() == 3)
+                        && matches!(
+                            value["format"].as_str(),
+                            Some(
+                                "documents" | "invoices" | "analysis" | "coordination" | "general"
+                            )
+                        )
+                        && switches
+                            .as_object()
+                            .is_some_and(|obj| obj.len() == keys.len())
+                        && keys.iter().all(|key| switches[*key].is_boolean()),
+                    "Choose a work format and the tools to show"
+                );
+                ensure!(
+                    switches["invoices"] != true || switches["register"] == true,
+                    "The invoice starter needs register tools"
+                );
+                db.set(key, value)?;
+                return Ok(value.clone());
+            }
             if matches!(key, "templates" | "skills") {
                 return crate::templates::save(db, p);
             }

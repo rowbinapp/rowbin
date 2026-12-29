@@ -451,14 +451,18 @@ export default function CsvEditor({ doc, report, inspect, chart }: EditorProps) 
             }}
           />
         </label>
-        <button type="button" className="rb-btn" onClick={inspect}>
-          <Database size={13} />
-          SQL
-        </button>
-        <button type="button" className="rb-btn" onClick={chart} title="Create chart">
-          <ChartColumn size={13} />
-          Chart
-        </button>
+        {inspect && (
+          <button type="button" className="rb-btn" onClick={inspect}>
+            <Database size={13} />
+            SQL
+          </button>
+        )}
+        {chart && (
+          <button type="button" className="rb-btn" onClick={chart} title="Create chart">
+            <ChartColumn size={13} />
+            Chart
+          </button>
+        )}
       </div>
       <div className="csv-bar">
         <span>{range}</span>

@@ -178,7 +178,8 @@ export interface Passage extends Evidence {
   kind: Kind;
 }
 type Dialog =
-  | { type: "create" | "settings" | "history" }
+  | { type: "create"; starter?: "invoices" }
+  | { type: "settings" | "history" }
   | { type: "search"; project?: string }
   | { type: "record"; file: string; field?: string; files?: string[] }
   | { type: "view"; view: View; edit?: boolean }
@@ -378,8 +379,31 @@ export class ProjectSpace {
       this.install(next);
     } else this.wb.notify();
   };
-  go = (id: string, page: Page = "overview", view = "all") =>
-    this.wb.run(() => this.navigate(id, page, view));
+  get landingPage(): Page {
+    if (!this.wb.features.register) return "documents";
+    return this.wb.workspace.format === "invoices" ? "register" : "overview";
+  }
+  go = async (id: string, page: Page = this.landingPage, view = "all") => {
+    // Actions can open on the next keystroke. Apply a known view immediately
+    // so the task uses the scope the user just selected.
+    const project = this.active;
+    if (
+      page === "register" &&
+      this.page === page &&
+      project?.id === id &&
+      !this.draft &&
+      !this.saving &&
+      (view === "all" || project.layout.views.some((v) => v.id === view))
+    ) {
+      this.seq++;
+      this.view = view;
+      this.registerOptions = {};
+      this.evidence = undefined;
+      this.close();
+      return;
+    }
+    await this.wb.run(() => this.navigate(id, page, view));
+  };
   home = () => this.go("", "home");
   inbox = () => this.go("", "inbox");
   showPlan = (project: string, id: string) =>

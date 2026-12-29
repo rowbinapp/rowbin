@@ -1,4 +1,4 @@
-.connections-home{display:flex;gap:18px;margin:16px 0;align-items:center}
+.connections-home{display:flex;flex-wrap:wrap;gap:8px 18px;margin:16px 0;align-items:center}
 .connect-start{width:100%;font-size:13px;color:var(--ink)}
 .connect-start>.rb-row{padding-bottom:10px}
 .connect-start>button{display:flex;gap:14px;align-items:center;text-align:left;width:100%;padding:14px 6px;border-top:1px solid var(--line)}

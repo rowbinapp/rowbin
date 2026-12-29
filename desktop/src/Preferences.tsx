@@ -7,6 +7,7 @@ import {
   Globe,
   Plug,
   Plus,
+  SlidersHorizontal,
   Terminal,
   Trash2,
 } from "lucide-react";
@@ -19,10 +20,12 @@ import { ProviderPicker } from "./ProviderPicker";
 import { credentialStore, windows } from "./platform";
 import { TemplateLibrary } from "./TemplateLibrary";
 import { IconButton, Modal } from "./ui";
+import { WorkspaceSetup } from "./WorkspaceSetup";
 import type { Page, Workbench } from "./workbench";
 import "./preferences.css";
 
 const nav = {
+  features: ["Features", SlidersHorizontal],
   setup: ["Quick setup", BookOpen],
   access: ["MCP access", Plug],
   providers: ["Providers", Cpu],
@@ -58,7 +61,9 @@ export default function Preferences({ wb, page }: { wb: Workbench; page: Page })
           })}
         </nav>
         <section key={page}>
-          {page === "setup" ? (
+          {page === "features" ? (
+            <WorkspaceSetup wb={wb} />
+          ) : page === "setup" ? (
             <Setup wb={wb} />
           ) : page === "access" ? (
             <Access wb={wb} />
