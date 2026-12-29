@@ -67,10 +67,13 @@ jobs:
           compression-level: 0
           retention-days: 5
 
+  native:
+    uses: ./.github/workflows/ports.yml
+
   publish:
     name: Publish GitHub release
     if: github.event_name == 'push'
-    needs: mac
+    needs: [mac, native]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -84,7 +87,7 @@ jobs:
           bun-version: 1.4.5
       - uses: actions/download-artifact@v8
         with:
-          name: mac-arm64
+          merge-multiple: true
           path: downloads
       - name: Verify and publish
         env:

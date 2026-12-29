@@ -1,6 +1,7 @@
 name: Native desktop packages
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     branches: [feat/desktop-ports]
 
@@ -89,6 +90,12 @@ jobs:
           if (Test-Path "$dest/rowbin.exe") { throw "Uninstall failed" }
           Expand-Archive target/port-downloads/*.zip -DestinationPath target/unpacked
           bun scripts/desktop/verify-release.ts target/unpacked/rowbin.exe
+      - name: Checksum native downloads
+        shell: bash
+        working-directory: target/port-downloads
+        run: |
+          sha256sum Rowbin-* > "$RUNNER_OS.sha256"
+          sha256sum -c "$RUNNER_OS.sha256"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ runner.os }}-x64

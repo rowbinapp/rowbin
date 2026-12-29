@@ -14,10 +14,17 @@ bun scripts/desktop/release.ts meta "$TAG" > release-meta
 previous=$(sed -n 's/^previous=//p' release-meta)
 latest=$(sed -n 's/^latest=//p' release-meta)
 version=${TAG#v}
-files=("Rowbin-$version-arm64.pkg" "Rowbin-$version-arm64-portable.zip" "Rowbin-$version-source.tar.gz")
+mac=("Rowbin-$version-arm64.pkg" "Rowbin-$version-arm64-portable.zip" "Rowbin-$version-source.tar.gz")
+linux=("Rowbin-$version-linux-x64.AppImage" "Rowbin-$version-linux-x64.deb")
+windows=("Rowbin-$version-windows-x64-portable.zip" "Rowbin-$version-windows-x64-setup.exe")
+files=("${mac[@]}" "${linux[@]}" "${windows[@]}")
 (
   cd downloads
-  shasum -a 256 "${files[@]}" | cmp - SHA256SUMS
+  # A missing, mismatched or stale package must fail before creating a draft.
+  shasum -a 256 "${mac[@]}" | cmp - SHA256SUMS
+  shasum -a 256 "${linux[@]}" | LC_ALL=C sort | diff -u <(LC_ALL=C sort Linux.sha256) -
+  shasum -a 256 "${windows[@]}" | LC_ALL=C sort | diff -u <(LC_ALL=C sort Windows.sha256) -
+  shasum -a 256 "${files[@]}" > SHA256SUMS
 )
 marker="<!-- rowbin-release $(git rev-parse HEAD) -->"
 if draft=$(gh release view "$TAG" --json isDraft,body); then

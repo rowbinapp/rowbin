@@ -142,13 +142,17 @@ export function notes(tag: string, current: Compatibility, previous?: Compatibil
   lines.push(
     "## Install",
     "",
-    "Requires **macOS 14+ on Apple Silicon**. The package installs Rowbin in Applications and the CLI in `/usr/local/bin/rowbin`. For a portable copy, unzip the archive and keep the CLI beside Rowbin.app. Open Start here.md for examples.",
+    "**macOS 14+ on Apple Silicon** · The package installs Rowbin in Applications and the CLI in `/usr/local/bin/rowbin`. For a portable copy, unzip the archive and keep the CLI beside Rowbin.app. Open Start here.md for examples.",
     "",
     "The app is ad hoc signed and the installer is unsigned. Neither is notarized. If macOS blocks the download, [build from source](https://github.com/rowbinapp/rowbin/blob/" +
       tag +
       "/README.md#quick-start).",
     "",
-    "Verify the three downloads alongside SHA256SUMS with `shasum -a 256 -c SHA256SUMS`.",
+    "**Linux x64** · Install the DEB or make the AppImage executable. Run the AppImage with `--cli` to use the bundled CLI.",
+    "",
+    "**Windows x64** · Run the unsigned setup EXE or extract the entire portable ZIP. Launch `rowbin-desktop.exe` for the app and `rowbin.exe` for the CLI.",
+    "",
+    "Compare your download with `SHA256SUMS` using `shasum -a 256`, `sha256sum` or PowerShell’s `Get-FileHash`.",
   );
   return lines.join("\n");
 }

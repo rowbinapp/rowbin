@@ -22,7 +22,7 @@
 
 ## Overview
 
-Rowbin brings a document editor, spreadsheets and SQL together on your Mac.
+Rowbin brings a document editor, spreadsheets and SQL together on your computer.
 Chart quarterly sales, trace a charge back to an invoice or search a scanned
 report. All three work offline.
 
@@ -38,10 +38,27 @@ the app, CLI and examples. Keep `rowbin` beside `Rowbin.app` and run the example
 from the extracted folder without the `release/` prefix. The PKG installs
 `/Applications/Rowbin.app` and `/usr/local/bin/rowbin`.
 
-Download the three versioned files and `SHA256SUMS` into one folder and run
-`shasum -a 256 -c SHA256SUMS` there to check them. The app is ad hoc signed,
+Compare the checksum of the file you download with `SHA256SUMS` using
+`shasum -a 256 filename`. The app is ad hoc signed,
 the installer is unsigned and neither is notarized. If macOS blocks the
 download, build from source.
+
+### Linux and Windows previews
+
+The first release, v0.7.0, supports Mac only. Subsequent releases include the
+following packages after they pass the native installation tests.
+
+| System | Installer | Portable | CLI |
+| --- | --- | --- | --- |
+| Linux x64 | DEB for Debian-based distributions with WebKitGTK 4.1 | AppImage, mark executable first | `rowbin` or `./Rowbin.AppImage --cli` |
+| Windows x64 | Per-user setup EXE | Extract the ZIP and launch `rowbin-desktop.exe` | `rowbin.exe` beside the desktop executable |
+
+Windows builds are unsigned and require WebView2. Compare the download with
+`SHA256SUMS` using `Get-FileHash` on Windows or `sha256sum` on Linux.
+On both systems, use Ctrl in place of ⌘ in the examples. The CLI includes the
+MCP server and bundled PDF/OCR runtime. Use the system credential store for
+saved API keys. Linux requires a running Secret Service for this feature.
+The default profiles are `~/.local/share/rowbin` and `%LOCALAPPDATA%\Rowbin`.
 
 ### Build from source
 
@@ -324,6 +341,14 @@ To report a problem, include the file type, macOS version, steps to reproduce
 and expected result. Use a small synthetic file and remove private paths or
 credentials. For code changes, add a regression test and run `bun run quality`
 and `bun run test`. For UI changes, also run `bun run test:e2e`.
+
+### Packaging Linux and Windows
+
+Use a native x64 checkout with Bun, Rust, CMake and the platform prerequisites
+in the [package workflow](.github/workflows/ports.yml). Windows requires
+Visual Studio C++ build tools. Run `bun install --frozen-lockfile` and
+`bun scripts/desktop/port-build.ts`. The workflow installs the generated
+packages on disposable runners and verifies both installed and portable builds.
 
 ### Releasing
 
