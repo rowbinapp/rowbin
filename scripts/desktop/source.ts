@@ -30,6 +30,11 @@ function copy(path: string) {
 
 try {
   for (const path of [
+    ".github/release.yml",
+    ".github/pull_request_template.md",
+    ".github/workflows/release.yml",
+    ".github/workflows/release-labels.yml",
+    ".github/workflows/pull-request.yml",
     "README.md",
     "assets/readme/mac.svg",
     "assets/readme/rust.svg",

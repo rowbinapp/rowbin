@@ -1,0 +1,36 @@
+name: Release labels
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Classify merged pull requests
+        env:
+          BEFORE: ${{ github.event.before }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git rev-list "$BEFORE..HEAD" | while read -r sha; do
+            gh api "repos/$GH_REPO/commits/$sha/pulls" --jq '.[] | select(.merged_at and .base.ref == "main") | [.number,.title] | @tsv'
+          done | sort -u | while IFS=$'\t' read -r number title; do
+            if ! labels=$(PR_TITLE="$title" bun scripts/desktop/release.ts pr); then
+              echo "::warning::Label PR #$number manually."
+              continue
+            fi
+            gh pr edit "$number" --add-label "$(paste -sd, - <<< "$labels")"
+          done

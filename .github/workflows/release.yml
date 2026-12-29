@@ -1,0 +1,81 @@
+name: Desktop release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  mac:
+    name: Verify and package macOS arm64
+    runs-on: macos-15
+    timeout-minutes: 100
+    env:
+      TMPDIR: /tmp
+      CARGO_BUILD_JOBS: '3'
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Check release version
+        if: github.event_name == 'push'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          bun scripts/desktop/release.ts check "$TAG"
+      - name: Prepare toolchain
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal --component rustfmt,clippy
+          rustup default 1.99.0
+          bun install --frozen-lockfile
+      - run: bun run quality
+      - run: bun run test
+      - run: bun run browsers:install
+      - run: bun run test:e2e
+      - run: bun run build
+      - run: bun run release:assets
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac-arm64
+          path: target/downloads/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
+
+  publish:
+    name: Publish GitHub release
+    if: github.event_name == 'push'
+    needs: mac
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/download-artifact@v8
+        with:
+          name: mac-arm64
+          path: downloads
+      - name: Verify and publish
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/desktop/publish.sh
