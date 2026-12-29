@@ -64,7 +64,10 @@ test("version updates stay synchronized and refuse partial writes on mismatch", 
     for (const path of ["package.json", "src-tauri/tauri.conf.json", "Cargo.toml", "Cargo.lock"])
       copyFileSync(path, join(folder, path));
     expect(versionFiles(folder)).toBe(versionFiles("."));
+    const lock = join(folder, "Cargo.lock");
+    writeFileSync(lock, readFileSync(lock, "utf8").replace(/\r?\n/g, "\r\n"));
     versionFiles(folder, "2.1.0-rc.3");
+    expect(readFileSync(lock, "utf8")).toContain('name = "rowbin"\r\nversion = "2.1.0-rc.3"');
     expect(versionFiles(folder)).toBe("2.1.0-rc.3");
     writeFileSync(join(folder, "Cargo.lock"), "");
     expect(() => versionFiles(folder, "2.1.0")).toThrow();

@@ -73,8 +73,9 @@ export function versionFiles(root: string, next?: string) {
     update(name, /^( {2}"version":\s*")([^"]+)"/gm);
   update("Cargo.toml", /(\[workspace\.package\][^[]*?\nversion\s*=\s*")([^"]+)"/g);
   let lock = read("Cargo.lock");
+  const newline = lock.includes("\r\n") ? "\r\n" : "\n";
   for (const name of ident) {
-    const prefix = `[[package]]\nname = "${name}"\nversion = "`;
+    const prefix = `[[package]]${newline}name = "${name}"${newline}version = "`;
     const from = `${prefix + version}"`;
     if (lock.split(from).length !== 2) throw Error(`Cargo.lock mismatch for ${name}`);
     lock = lock.replace(from, `${prefix + target}"`);

@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ports-${{ github.ref }}
+  group: ports-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-2022]
+        os: ${{ fromJSON(contains(github.event.head_commit.message, '[windows]') && '["windows-2022"]' || contains(github.event.head_commit.message, '[linux]') && '["ubuntu-22.04"]' || '["ubuntu-22.04","windows-2022"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 100
     env:
@@ -35,7 +35,8 @@ jobs:
       - run: rustup toolchain install 1.99.0 --profile minimal
       - run: rustup default 1.99.0
       - run: bun install --frozen-lockfile
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
+        id: cache
         with:
           path: |
             ~/.cargo/registry
@@ -45,6 +46,14 @@ jobs:
           restore-keys: |
             ports-${{ runner.os }}-
       - run: bun scripts/desktop/port-build.ts
+      - uses: actions/cache/save@v6
+        if: ${{ !cancelled() && steps.cache.outputs.cache-hit != 'true' && hashFiles('target/release/rowbin*') != '' }}
+        with:
+          path: |
+            ~/.cargo/registry
+            target/release
+            target/pdf-build
+          key: ${{ steps.cache.outputs.cache-primary-key }}
       - if: runner.os == 'Linux'
         name: Install and verify Debian package and AppImage
         run: |
