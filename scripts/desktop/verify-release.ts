@@ -84,6 +84,7 @@ try {
     try {
       await Bun.sleep(5000);
       assert.equal(gui.exitCode, null, "Desktop exited on launch");
+      assert.equal(gui.signalCode, null, "Desktop terminated on launch");
     } finally {
       if (gui.exitCode === null && gui.signalCode === null)
         await new Promise<void>((done) => {

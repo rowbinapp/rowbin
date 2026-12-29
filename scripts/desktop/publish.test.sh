@@ -27,8 +27,8 @@ mkdir downloads
     echo "$name" > "Rowbin-0.8.0-$name"
   done
   shasum -a 256 Rowbin-0.8.0-{arm64.pkg,arm64-portable.zip,source.tar.gz} > macOS.sha256
-  shasum -a 256 Rowbin-*-linux-* > Linux.sha256
-  shasum -a 256 Rowbin-*-windows-* > Windows.sha256
+  shasum -a 256 -b Rowbin-*-linux-* > Linux.sha256
+  shasum -a 256 -b Rowbin-*-windows-* > Windows.sha256
 )
 cat > "$MOCK/gh" <<'STUB'
 #!/bin/bash

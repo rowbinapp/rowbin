@@ -46,9 +46,12 @@ jobs:
           key: ports-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'scripts/desktop/port-build.ts') }}-${{ github.sha }}
           restore-keys: |
             ports-${{ runner.os }}-
+      - name: Discard any cached installers
+        shell: bash
+        run: rm -rf target/release/bundle
       - run: bun scripts/desktop/port-build.ts
       - uses: actions/cache/save@v6
-        if: ${{ !cancelled() && steps.cache.outputs.cache-hit != 'true' && hashFiles('target/release/rowbin*') != '' }}
+        if: ${{ !cancelled() && steps.cache.outputs.cache-hit != 'true' && hashFiles('target/release/.fingerprint/*/lib-*.json') != '' }}
         with:
           path: |
             ~/.cargo/registry
@@ -94,7 +97,7 @@ jobs:
         shell: bash
         working-directory: target/port-downloads
         run: |
-          sha256sum Rowbin-* > "$RUNNER_OS.sha256"
+          sha256sum --binary Rowbin-* > "$RUNNER_OS.sha256"
           sha256sum -c "$RUNNER_OS.sha256"
       - uses: actions/upload-artifact@v7
         with:
