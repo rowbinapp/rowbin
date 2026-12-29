@@ -72,7 +72,13 @@ fn normalize(proj: &Project, items: &[Value]) -> Result<Vec<Value>> {
         }
         fields.push(field)
     }
-    page::fields(&fields)?;
+    // A selected amount may refer to a currency column outside this run.
+    // Check selection uniqueness here and validate dependencies in the full layout.
+    let mut selected = HashSet::new();
+    ensure!(
+        fields.iter().all(|f| selected.insert(&f["id"])),
+        "Duplicate field in extraction"
+    );
     merged(proj, &fields)?;
     Ok(fields)
 }

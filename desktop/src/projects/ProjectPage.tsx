@@ -1,29 +1,10 @@
-import {
-  BookOpen,
-  Check,
-  Files,
-  History,
-  Inbox,
-  Pause,
-  Play,
-  RefreshCw,
-  Search,
-  Settings2,
-  Sparkles,
-  Table2,
-} from "lucide-react";
+import { Check, History, Pause, Play, RefreshCw, Search, Settings2, Sparkles } from "lucide-react";
 import { IconButton } from "../ui";
 import type { Project, ProjectSpace } from "./model";
-import { ProjectMark, ScanLabel } from "./Navigation";
+import { ProjectMark, projectPages, ScanLabel } from "./Navigation";
 import { Overview } from "./Overview";
 import { Register } from "./Register";
 
-const pages = [
-  ["overview", "Overview", BookOpen],
-  ["documents", "Documents", Files],
-  ["register", "Register", Table2],
-  ["review", "Review", Inbox],
-] as const;
 export default function ProjectPage({ hub, project }: { hub: ProjectSpace; project: Project }) {
   const overview = hub.page === "overview";
   const review = hub.page === "review";
@@ -97,25 +78,27 @@ export default function ProjectPage({ hub, project }: { hub: ProjectSpace; proje
           <ProjectMark item={project} large />
           <h1 title={project.name}>{project.name}</h1>
           <span className="spacer" />
-          <button
-            type="button"
-            className="rb-btn primary"
-            disabled={!project.files}
-            onClick={() =>
-              hub.open({
-                type: "extract",
-                changedOnly: refresh,
-                fields: refresh ? extractable.slice(0, 20) : undefined,
-                view: hub.page === "register" ? hub.view : undefined,
-              })
-            }
-          >
-            <Sparkles size={14} />
-            {refresh ? "Refresh fields" : "Extract fields"}
-          </button>
+          {hub.wb.features.register && (
+            <button
+              type="button"
+              className="rb-btn primary"
+              disabled={!project.files}
+              onClick={() =>
+                hub.open({
+                  type: "extract",
+                  changedOnly: refresh,
+                  fields: refresh ? extractable.slice(0, 20) : undefined,
+                  view: hub.page === "register" ? hub.view : undefined,
+                })
+              }
+            >
+              <Sparkles size={14} />
+              {refresh ? "Refresh fields" : "Extract fields"}
+            </button>
+          )}
         </div>
         <nav className="project-tabs" aria-label="Project pages">
-          {pages.map(([page, name, Icon]) => (
+          {projectPages(hub.wb).map(([page, name, Icon]) => (
             <button
               key={page}
               type="button"

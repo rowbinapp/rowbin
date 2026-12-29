@@ -267,6 +267,24 @@ mod tests {
     }
 
     #[test]
+    fn existing_profiles_without_feature_settings_skip_onboarding() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let store = Store::start(root.path())?;
+        assert_eq!(
+            store.setting("workspaceFeatures")?,
+            json!({"onboarded":false})
+        );
+        // Simulate an empty profile created by a build before workspace setup.
+        store
+            .db()?
+            .execute("DELETE FROM settings WHERE name='workspaceFeatures'", [])?;
+        drop(store);
+        let reopened = Store::start(root.path())?;
+        assert!(reopened.setting("workspaceFeatures")?.is_null());
+        Ok(())
+    }
+
+    #[test]
     fn future_profiles_are_left_untouched() -> Result<()> {
         let root = tempfile::tempdir()?;
         let file = root.path().join("workspace.sqlite3");

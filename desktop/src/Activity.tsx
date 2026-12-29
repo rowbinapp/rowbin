@@ -17,6 +17,7 @@ import { ChartView, DataTable, Result, Review } from "./Results";
 import "./activity.css";
 import { formatBytes, IconButton } from "./ui";
 import type { Workbench } from "./workbench";
+import { showsAction } from "./workspaceFeatures";
 
 export const running = (job: { status: string }) => ["waiting", "running"].includes(job.status);
 
@@ -479,7 +480,13 @@ export function Turn({ wb, id }: { wb: Workbench; id: string }) {
   }
   function chartPending(proposalId?: string, index = 1) {
     const source = req.sources?.[index - 1];
-    if (!source || !proposalId || !wb.pending.some((p) => p.id === proposalId)) return null;
+    if (
+      !wb.features.charts ||
+      !source ||
+      !proposalId ||
+      !wb.pending.some((p) => p.id === proposalId)
+    )
+      return null;
     return (
       <button
         type="button"
@@ -726,7 +733,7 @@ export function Turn({ wb, id }: { wb: Workbench; id: string }) {
           }
         />
       ))}
-      {req.mode === "chartSuggest" && result?.spec && result.source && (
+      {wb.features.charts && req.mode === "chartSuggest" && result?.spec && result.source && (
         <button
           className="rb-btn"
           type="button"
@@ -797,7 +804,7 @@ export function Turn({ wb, id }: { wb: Workbench; id: string }) {
         </div>
       )}
       {done && (req.mode === "ask" || req.mode === "projectChat") && <Related wb={wb} job={job} />}
-      {done && repeatable(req) && (
+      {done && repeatable(req) && showsAction(wb.features, req.intent, !!req.project) && (
         <button
           type="button"
           className="rb-btn repeat-action"

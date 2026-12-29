@@ -491,6 +491,14 @@ impl Store {
         CREATE TABLE IF NOT EXISTS checkpoints(job TEXT NOT NULL,row_no INTEGER NOT NULL,output TEXT NOT NULL, PRIMARY KEY(job,row_no));
         UPDATE jobs SET status='interrupted' WHERE status IN ('running','waiting');
         ")?;
+        // Only a brand new profile gets the Home setup. A missing preference on an
+        // existing profile keeps the full workspace, even if its recent list is empty.
+        if schema == 0 {
+            db.execute(
+                "INSERT OR IGNORE INTO settings(name,value) VALUES('workspaceFeatures',?)",
+                [json!({"onboarded":false}).to_string()],
+            )?;
+        }
         versions::migrate(&db)?;
         crate::templates::migrate(&db)?;
         crate::links::migrate(&db)?;

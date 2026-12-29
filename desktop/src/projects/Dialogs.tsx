@@ -56,7 +56,7 @@ export default function Dialogs({ hub }: { hub: ProjectSpace }) {
   const dialog = hub.modal;
   return (
     <>
-      {dialog?.type === "create" && <Configure hub={hub} />}
+      {dialog?.type === "create" && <Configure hub={hub} starter={dialog.starter} />}
       {dialog?.type === "search" && <Search hub={hub} project={dialog.project} />}
       {dialog?.type === "job" && (
         <Modal title="Project activity" close={hub.close} wide>

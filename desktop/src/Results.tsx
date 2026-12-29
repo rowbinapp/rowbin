@@ -121,7 +121,7 @@ export function Result({
       if (wb.active !== previous) onSave?.();
     });
   }
-  const plot = source && result.rows.length > 0 && result.resultHash && (
+  const plot = wb.features.charts && source && result.rows.length > 0 && result.resultHash && (
     <button
       type="button"
       className="rb-btn"

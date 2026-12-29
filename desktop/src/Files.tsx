@@ -1,6 +1,7 @@
 import {
   ArrowUp,
   ArrowUpRight,
+  ChartColumn,
   ChevronDown,
   Clock3,
   FilePlus2,
@@ -10,15 +11,17 @@ import {
   History,
   Plug,
   Plus,
+  ReceiptText,
   Search,
   Settings2,
   X,
 } from "lucide-react";
 import { useState } from "react";
-import { basename, type FileItem, type Kind, kindOf } from "./bridge";
+import { basename, type FileItem, kindOf } from "./bridge";
 import { parentFolder, shortcut } from "./platform";
 import { ProjectHome, ProjectNavigation } from "./projects/Navigation";
 import { FileIcon, IconButton, kinds, names } from "./ui";
+import { WorkspaceSetup } from "./WorkspaceSetup";
 import type { Workbench } from "./workbench";
 
 export function SideBar({ wb }: { wb: Workbench }) {
@@ -147,11 +150,12 @@ export function SideBar({ wb }: { wb: Workbench }) {
   );
 }
 
-export function NewFile({ create }: { create: (kind: Kind) => void }) {
+export function NewFile({ wb }: { wb: Workbench }) {
+  const visible = kinds.filter((k) => wb.features.spreadsheets || (k !== "xlsx" && k !== "csv"));
   return (
     <div className="new-types">
-      {kinds.map((kind) => (
-        <button type="button" key={kind} onClick={() => create(kind)}>
+      {visible.map((kind) => (
+        <button type="button" key={kind} onClick={() => wb.create(kind)}>
           <span className={`type-art ${kind}`}>
             <FileIcon kind={kind} size={26} />
           </span>
@@ -163,28 +167,99 @@ export function NewFile({ create }: { create: (kind: Kind) => void }) {
   );
 }
 
+import { AgentSetup } from "./AgentSetup";
 import { Welcome } from "./Connections";
 export function Home({ wb }: { wb: Workbench }) {
+  if (wb.initializing) return null;
+  if (wb.setupStep === "agents")
+    return (
+      <div className="home" key="agents">
+        <AgentSetup
+          wb={wb}
+          back={() => {
+            wb.setupStep = "workspace";
+            wb.notify();
+          }}
+          close={() => {
+            wb.setupStep = undefined;
+            wb.notify();
+          }}
+        />
+      </div>
+    );
+  if (wb.setupStep === "workspace" || wb.settings?.workspaceFeatures?.onboarded === false)
+    return (
+      <div className="home">
+        <WorkspaceSetup wb={wb} onboarding />
+      </div>
+    );
+  const { format } = wb.workspace;
+  const invoiceHome = format === "invoices" && wb.features.invoices;
+  const description = {
+    documents: "Organize folders and search your documents on this computer.",
+    invoices: invoiceHome
+      ? "Collect invoices and check each total against its source."
+      : "Your financial documents and projects on this computer.",
+    analysis: "Open a spreadsheet, CSV or Parquet dataset to explore the data.",
+    coordination: "Keep project documents, notes and reviews together.",
+    general: "Your projects, documents and data on this computer.",
+  };
   return (
     <div className="home">
       <div className="start">
         <div className="welcome-row">
           <div>
             <h1>Workspace</h1>
-            <p className="muted">Your projects, documents and data on this computer.</p>
+            <p className="muted">{description[format]}</p>
           </div>
-          <button type="button" className="rb-btn primary" onClick={wb.openFiles}>
-            <FolderOpen size={16} />
-            Open file<kbd>{shortcut("O")}</kbd>
-          </button>
+          {invoiceHome ? (
+            <button
+              type="button"
+              className="rb-btn primary"
+              onClick={() => wb.projects.open({ type: "create", starter: "invoices" })}
+            >
+              <ReceiptText size={16} /> New invoice register
+            </button>
+          ) : format === "documents" ? (
+            <button
+              type="button"
+              className="rb-btn primary"
+              onClick={() => wb.projects.open({ type: "search" })}
+            >
+              <Search size={16} /> Search documents<kbd>{shortcut("K")}</kbd>
+            </button>
+          ) : format === "coordination" ? (
+            <button
+              type="button"
+              className="rb-btn primary"
+              onClick={() => wb.projects.open({ type: "create" })}
+            >
+              <Plus size={16} /> New project
+            </button>
+          ) : (
+            <button type="button" className="rb-btn primary" onClick={wb.openFiles}>
+              <FolderOpen size={16} />
+              {format === "analysis" ? "Open a table" : "Open file"}
+              <kbd>{shortcut("O")}</kbd>
+            </button>
+          )}
         </div>
         <Welcome wb={wb} />
         <ProjectHome wb={wb} />
+        {format === "analysis" && wb.features.charts && (
+          <button
+            type="button"
+            className="link rb-row home-charts"
+            onClick={() => wb.openChart({ library: true })}
+          >
+            <ChartColumn size={15} /> Browse charts
+          </button>
+        )}
         <h2>
           <FilePlus2 size={16} />
           Create new
         </h2>
-        <NewFile create={(k) => wb.create(k)} />
+        <NewFile wb={wb} />
         {wb.recent.length > 0 ? (
           <>
             <h2>

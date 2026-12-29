@@ -354,10 +354,12 @@ export default function CsvEditor({ doc, report, inspect }: EditorProps) {
             }}
           />
         </label>
-        <button type="button" className="rb-btn" onClick={inspect}>
-          <Database size={13} />
-          SQL
-        </button>
+        {inspect && (
+          <button type="button" className="rb-btn" onClick={inspect}>
+            <Database size={13} />
+            SQL
+          </button>
+        )}
       </div>
       <div className="csv-bar">
         <span>{range}</span>
