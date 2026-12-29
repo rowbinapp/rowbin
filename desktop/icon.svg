@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="1024" height="1024" role="img" aria-labelledby="tile-sail-title tile-sail-desc">
+  <title id="tile-sail-title">Rowbin · Sail · App icon</title>
+  <desc id="tile-sail-desc">Glide’s curved face and lifted tail with the crisp diagonal paper folds of Crease. Shown on a softly shaded, rounded square.</desc>
+  <defs>
+    <linearGradient id="tile-sail-tile" gradientUnits="userSpaceOnUse" x1="112" y1="20" x2="144" y2="236">
+      <stop stop-color="#FFF6DE"/>
+      <stop offset=".63" stop-color="#FFDCA1"/>
+      <stop offset="1" stop-color="#F4B96F"/>
+    </linearGradient>
+    <linearGradient id="tile-sail-edge" x2="0%" y2="100%">
+      <stop stop-color="#FFFFFF" stop-opacity=".96"/>
+      <stop offset=".5" stop-color="#FFFFFF" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#3A3A6A" stop-opacity=".14"/>
+    </linearGradient>
+    <radialGradient id="tile-sail-ground">
+      <stop stop-color="#25213C" stop-opacity=".25"/>
+      <stop offset=".58" stop-color="#25213C" stop-opacity=".11"/>
+      <stop offset="1" stop-color="#25213C" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g id="tile-sail-background">
+    <path d="M95 20H161C187 20 200 22 212 29Q227 38 232 55C235 65 236 76 236 95V161C236 187 234 200 227 212Q218 227 201 232C191 235 180 236 161 236H95C69 236 56 234 44 227Q29 218 24 201C21 191 20 180 20 161V95C20 69 22 56 29 44Q38 29 55 24C65 21 76 20 95 20Z" fill="url(#tile-sail-tile)" stroke="url(#tile-sail-edge)" stroke-width="1.6"/>
+    <ellipse cx="124" cy="205" rx="66" ry="9" fill="url(#tile-sail-ground)"/>
+  </g>
+  <g id="tile-sail-mascot" transform="translate(128 126) scale(0.79) translate(-126 -126)">
+    <defs>
+      <linearGradient id="tile-sail-apricot" gradientUnits="userSpaceOnUse" x1="204" y1="72" x2="154" y2="185">
+        <stop stop-color="#FF9C30"/>
+        <stop offset=".54" stop-color="#FF6A21"/>
+        <stop offset="1" stop-color="#EF421D"/>
+      </linearGradient>
+      <linearGradient id="tile-sail-crown" gradientUnits="userSpaceOnUse" x1="182" y1="48" x2="117" y2="177">
+        <stop stop-color="#245367"/>
+        <stop offset="1" stop-color="#11293B"/>
+      </linearGradient>
+    </defs>
+    <g id="tile-sail-far-wing">
+      <path fill="#174154" d="M79 21L139 52L155 96L104 106Z"/>
+      <path fill="#42768B" d="M79 21L137 88L104 106Z"/>
+    </g>
+    <g id="tile-sail-tail">
+      <path fill="#123347" d="M105 191L23 231L55 167Z"/>
+      <path fill="#296074" d="M103 183L10 201L69 138.4Z"/>
+      <path fill="#4F889E" d="M69 138.4L10 201L70 170Z"/>
+    </g>
+    <g id="tile-sail-body">
+      <path fill="url(#tile-sail-crown)" d="M43 166L128 78C144 62 160 54 179 54C206 54 226 75 226 103C226 151 179 197 111 197C85 197 63 185 43 166Z"/>
+      <path fill="#F6EBD1" d="M75 189L118 138L226 104C226 156 178 201 112 201C97 201 85 196 75 189Z"/>
+      <path fill="url(#tile-sail-apricot)" d="M226 104C226 84 211 70 191 70C166 70 154 86 148 111C142 138 129 151 107 158C125 174 161 183 187 170C214 157 226 130 226 104Z"/>
+    </g>
+    <g id="tile-sail-face">
+      <path fill="#102B3D" d="M220 94L247 89L221 111Z"/>
+      <circle cx="190" cy="96" r="10" fill="#0C2537"/>
+      <circle cx="193" cy="93" r="3" fill="#FFFFFF"/>
+    </g>
+    <g id="tile-sail-wing">
+      <path fill="#103045" opacity=".18" d="M74 157L104 180L146 132L135 115Z"/>
+      <path fill="#275B70" d="M50 139L76 110L144 128L102 175L58 154Z"/>
+      <path fill="#739CAE" d="M11 45L50 139L102 164L144 128L104 68Z"/>
+      <path fill="#C6DFE5" d="M11 45L104 68L144 128L102 164Z"/>
+      <path fill="#E6F2F8" d="M11 45L104 68L144 128Z"/>
+      <path fill="#9ABBC9" d="M11 45L97 120L102 164Z"/>
+      <path fill="#E8F3F5" d="M50 139L86 117L102 164Z"/>
+      <path fill="#5C879A" d="M86 117L102 164L73 125Z"/>
+    </g>
+  </g>
+</svg>

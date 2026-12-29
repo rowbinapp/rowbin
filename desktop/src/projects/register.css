@@ -1,0 +1,82 @@
+.register{
+ display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;overflow:auto;
+ --check-width:36px;
+}
+.register.embedded{--check-width:0px;flex:none;display:block;overflow:visible;max-width:100%}
+.register-intro,.register-actions,.register-tools{flex:none}
+.register-intro{margin-top:14px;padding:10px 13px;background:#faf7f2;border-radius:7px;font-size:12.5px;color:#645142}
+.project-form.register-tools,.register-actions{
+ display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px;padding:13px 0;
+}
+.register-tools>.rb-search,.register-export{height:30px;background:var(--chrome);border-radius:6px;display:flex;align-items:center;border:1px solid var(--hairline)}
+.register-tools>.rb-search{width:147px}
+.register-tools>.rb-search:focus-within{box-shadow:0 0 0 2px #4167a255}
+.register-tools.project-form select{font-size:12px;min-height:30px;height:30px;width:auto;max-width:146px;padding:3px 6px}
+.register-tools .rb-btn{font-size:12px;padding:0 8px;box-shadow:none}
+.register-tools .rb-search input{background:none;border:none;margin:0;padding:0;height:25px;min-height:0;outline:none}
+.register-export{gap:1px;padding-left:8px;background:white}
+.register-tools.project-form .register-export select{border:none;background:transparent;cursor:pointer}
+.register-tools>strong{font-size:13px;font-weight:550}
+.register-actions{padding:7px 10px;background:#eef4ff;border-radius:7px 7px 0 0;color:#214d83;font-size:12px;position:sticky;top:0;z-index:5}
+.register-actions>span:first-child{margin-right:7px}
+.register-viewport{min-height:160px;overflow:auto;overscroll-behavior:contain;border-block:1px solid var(--line);flex:1;position:relative}
+.embedded .register-viewport{min-height:auto;max-height:380px;border:1px solid var(--line);border-radius:8px}
+.project-table{border-spacing:0;table-layout:auto;border-collapse:separate;text-align:left;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
+.project-table th,.project-table td{padding:0 11px;white-space:nowrap;border-right:1px solid var(--hairline);border-bottom:1px solid var(--hairline);height:38px;min-width:85px;max-width:288px}
+.project-table tr>*:last-child{border-right:none}
+.project-table thead th{position:sticky;top:0;z-index:2;background:var(--paper);font-weight:520;font-size:12px;color:var(--muted-ink);height:34px}
+.project-table tbody td{background:white}
+.project-table tbody tr:hover td{background:#fafbfc}
+.project-table .row-check{width:var(--check-width);min-width:var(--check-width);padding:0;text-align:center;position:sticky;left:0;z-index:1}
+.project-table input[type=checkbox],.project-form input[type=checkbox],.page-text input{accent-color:#273642;width:14px;height:14px;cursor:pointer;margin:0;vertical-align:middle;flex:none}
+.project-table .document-name{position:sticky;left:var(--check-width);z-index:1;min-width:189px;width:235px;max-width:250px}
+.project-table thead .row-check,.project-table thead .document-name{z-index:3}
+.project-table .checked td,.project-table .checked:hover td{background:#f2f6ff}
+.project-table td>.rb-row,.project-table th>.rb-row{gap:3px}
+.row-title,.sort-column,.register-value,.status-button{height:34px;width:100%;text-align:left;min-width:0}
+.row-title{font-weight:515;max-width:210px}
+.row-title:hover,.register-value:hover{text-decoration:underline;text-decoration-color:#9ba3ae;text-underline-offset:3px}
+.sort-column{height:30px;gap:6px}
+.sort-column:hover{color:var(--ink)}
+.project-table .rb-icon{height:22px;width:22px;opacity:0}
+.project-table .rb-icon:focus-visible,.project-table tr:hover .rb-icon,.project-table thead .rb-icon{opacity:1}
+.project-table .rb-icon svg{width:14px}
+.register-value{gap:6px;min-width:100px}
+.register-value s,.empty-cell{color:var(--dim)}
+.proposal-dot{width:7px;height:7px;background:#3c9379;border-radius:50%;flex:none}
+.proposal-dot:is(.ambiguous,.unsupported,.missing){background:#c47e1f}
+.row-state,.field-kind,.verification,.source-method{display:inline-flex;gap:4px;align-items:center;line-height:1.25;padding:3px 7px;font-weight:510;border-radius:5px;font-size:11.5px;white-space:nowrap;background:var(--tone);color:#515c68}
+.row-state.new{background:#e8f0ff;color:#315e9d}
+.row-state.ready,.verification.verified{background:var(--mint);color:var(--leaf)}
+.row-state.review{background:#efebff;color:#6142a5}
+.row-state.stale,.verification{background:#fff3d8;color:#865016}
+.row-state.conflict,.row-state.missing,.row-state.error{background:#ffebe5;color:#aa3721}
+.file-kind{font-size:11px;font-weight:520;color:var(--dim);letter-spacing:.04em}
+.path-label{display:block;font-size:12px;color:var(--dim);direction:rtl;text-align:left;user-select:text}
+.project-table .group-caption th{background:#f6f8fa;height:32px;text-align:left;font-size:12px;font-weight:610}
+.register-footer{font-size:11.5px;gap:6px;min-height:42px;padding:6px 0;flex-wrap:wrap}
+.project-pending{flex:none;padding-top:13px}
+.project-pending h3{font-size:13px;font-weight:580;margin:5px 0}
+.plan-list-item{display:flex;align-items:center;gap:8px;text-align:left;padding:10px 8px;border-bottom:1px solid var(--hairline);width:100%}
+.plan-list-item:hover{background:var(--paper)}
+.plan-list-item>svg:first-child{color:var(--ember)}
+.plan-list-item strong{font-weight:510}
+.plan-list-item small{margin-left:auto;color:var(--dim);white-space:nowrap}
+.embedded .project-table tbody tr:last-child td{border-bottom:none}
+.embedded .project-table .document-name{min-width:167px;max-width:211px}
+.embedded .project-table .row-title{max-width:185px}
+@container(max-width:690px){
+ .register-tools>.rb-search{flex:1;min-width:96px;max-width:130px}
+ .register-tools.project-form select{max-width:109px}
+ .register-tools>.spacer{display:none}
+ .register-tools .rb-btn{padding:0 5px}
+}
+@container(max-width:550px){
+ .register-tools>.spacer,.register-footer>.rb-row{display:none}
+ .register-intro{align-items:flex-start;flex-wrap:wrap}
+ .register-tools>.rb-search{flex:1;min-width:96px}
+ .project-table .document-name,.embedded .project-table .document-name{min-width:133px;max-width:151px}
+ .project-table .row-title{max-width:122px}
+ .project-table .document-name .rb-icon{display:none}
+ .register-viewport{min-height:220px}
+}

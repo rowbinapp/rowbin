@@ -1,0 +1,17 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+*.log
+*.tsbuildinfo
+/node_modules/
+/target/
+/release/
+/desktop/dist/
+/desktop/.vite/
+/src-tauri/gen/
+/src-tauri/binaries/
+/playwright-report/
+/test-results/
+/coverage/
+/graphify-out/

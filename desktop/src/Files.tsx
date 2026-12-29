@@ -1,0 +1,236 @@
+import {
+  ArrowUp,
+  ArrowUpRight,
+  ChevronDown,
+  Clock3,
+  FilePlus2,
+  Folder,
+  FolderOpen,
+  HardDrive,
+  History,
+  Plug,
+  Plus,
+  Search,
+  Settings2,
+  X,
+} from "lucide-react";
+import { useState } from "react";
+import { basename, type FileItem, type Kind, kindOf } from "./bridge";
+import { ProjectHome, ProjectNavigation } from "./projects/Navigation";
+import { FileIcon, IconButton, kinds, names } from "./ui";
+import type { Workbench } from "./workbench";
+
+export function SideBar({ wb }: { wb: Workbench }) {
+  const [search, setSearch] = useState("");
+  const [filesShown, files] = useState(true);
+  const [recentShown, recent] = useState(true);
+  const entry = (item: FileItem) => {
+    const { path, folder } = item;
+    const name = basename(path);
+    if (!name.toLowerCase().includes(search.toLowerCase())) return null;
+    const active = wb.active?.path === path;
+    const tab = wb.tabs.find((t) => t.path === path);
+    return (
+      <button
+        key={path}
+        type="button"
+        className={`explorer-line ${active ? "selected" : ""}`}
+        aria-current={active ? "page" : undefined}
+        title={path}
+        onClick={() => (folder ? wb.run(() => wb.folder(path)) : wb.open([path]))}
+      >
+        {folder ? <Folder size={16} /> : <FileIcon kind={kindOf(path)} />}
+        <span className="ellipsis">{name}</span>
+        {(tab?.dirty ?? item.dirty) ? (
+          <span className="dirty" title="Unsaved draft" />
+        ) : (tab ? tab.meta.localVersion : item.localVersion) ? (
+          <History className="local-history" size={13} aria-label="Local version" />
+        ) : null}
+      </button>
+    );
+  };
+  return (
+    <aside className="explorer" aria-label="File explorer">
+      <div className="explorer-scroll">
+        <ProjectNavigation wb={wb} />
+        <div className="rb-row actions">
+          <button type="button" className="rb-btn" onClick={wb.openFiles}>
+            <FolderOpen size={15} />
+            Open file
+          </button>
+          <IconButton
+            icon={Plus}
+            label="New file (⌘N)"
+            onClick={() => {
+              wb.menu = true;
+              wb.notify();
+            }}
+          />
+        </div>
+        <label className="rb-search">
+          <Search size={15} />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Filter files"
+            aria-label="Filter files"
+          />
+        </label>
+        {wb.directory ? (
+          <section>
+            <div className="rb-row side-heading">
+              <button
+                type="button"
+                title={wb.directory}
+                className="fold"
+                aria-expanded={filesShown}
+                onClick={() => files(!filesShown)}
+              >
+                <ChevronDown size={13} />
+                <span className="ellipsis">{basename(wb.directory)}</span>
+              </button>
+              <IconButton
+                icon={ArrowUp}
+                label="Parent folder"
+                onClick={() =>
+                  wb.run(() =>
+                    wb.folder(wb.directory.slice(0, wb.directory.lastIndexOf("/")) || "/"),
+                  )
+                }
+              />
+              <IconButton
+                icon={X}
+                label="Close folder"
+                onClick={() => {
+                  wb.directory = "";
+                  wb.notify();
+                }}
+              />
+            </div>
+            {filesShown && (wb.files.length ? wb.files.map(entry) : <p>No supported files</p>)}
+          </section>
+        ) : (
+          <button type="button" className="explorer-line" onClick={() => wb.run(() => wb.folder())}>
+            <Folder size={16} />
+            Open folder
+          </button>
+        )}
+        <section>
+          <div className="rb-row side-heading">
+            <button
+              type="button"
+              className="fold"
+              aria-expanded={recentShown}
+              onClick={() => recent(!recentShown)}
+            >
+              <ChevronDown size={13} />
+              Recent
+            </button>
+          </div>
+          {recentShown &&
+            (wb.recent.length ? wb.recent.map(entry) : <p>Files you open will appear here.</p>)}
+        </section>
+      </div>
+      <footer>
+        <button
+          type="button"
+          className="explorer-line"
+          aria-label="MCP access"
+          onClick={() => wb.configure("access")}
+        >
+          <Plug size={16} />
+          MCP access
+        </button>
+        <button type="button" className="explorer-line" onClick={() => wb.configure("providers")}>
+          <Settings2 size={16} />
+          Settings<kbd>⌘,</kbd>
+        </button>
+      </footer>
+    </aside>
+  );
+}
+
+export function NewFile({ create }: { create: (kind: Kind) => void }) {
+  return (
+    <div className="new-types">
+      {kinds.map((kind) => (
+        <button type="button" key={kind} onClick={() => create(kind)}>
+          <span className={`type-art ${kind}`}>
+            <FileIcon kind={kind} size={26} />
+          </span>
+          <strong>{names[kind]}</strong>
+          <small>.{kind}</small>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+import { Welcome } from "./Connections";
+export function Home({ wb }: { wb: Workbench }) {
+  return (
+    <div className="home">
+      <div className="start">
+        <div className="welcome-row">
+          <div>
+            <h1>Workspace</h1>
+            <p className="muted">Your projects, documents and data on this Mac.</p>
+          </div>
+          <button type="button" className="rb-btn primary" onClick={wb.openFiles}>
+            <FolderOpen size={16} />
+            Open file<kbd>⌘O</kbd>
+          </button>
+        </div>
+        <Welcome wb={wb} />
+        <ProjectHome wb={wb} />
+        <h2>
+          <FilePlus2 size={16} />
+          Create new
+        </h2>
+        <NewFile create={(k) => wb.create(k)} />
+        {wb.recent.length > 0 ? (
+          <>
+            <h2>
+              <Clock3 size={16} />
+              Recently opened
+            </h2>
+            {wb.recent.slice(0, 6).map(({ path, dirty, localVersion }) => (
+              <button
+                type="button"
+                key={path}
+                className="home-file"
+                onClick={() => wb.open([path])}
+              >
+                <FileIcon kind={kindOf(path)} size={18} />
+                <span className="ellipsis">{basename(path)}</span>
+                {dirty ? (
+                  <span className="tag">Draft</span>
+                ) : localVersion ? (
+                  <span className="tag">Local version</span>
+                ) : null}
+                <small className="ellipsis" title={path}>
+                  <bdi dir="ltr">{path.slice(0, path.lastIndexOf("/"))}</bdi>
+                </small>
+                <ArrowUpRight size={15} />
+              </button>
+            ))}
+          </>
+        ) : (
+          <div className="first-use">
+            <HardDrive size={23} />
+            <div>
+              <strong>Drop files here to open them</strong>
+              <p className="muted">
+                Open PDFs, Word documents, workbooks, Markdown, text or CSV. Scans are recognized on
+                this Mac.
+              </p>
+            </div>
+            <button type="button" className="rb-btn" onClick={() => wb.run(() => wb.folder())}>
+              Open folder
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

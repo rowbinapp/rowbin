@@ -1,0 +1,113 @@
+/** Archive the standalone desktop sources, fixtures and both test suites.
+ * Include only explicit project files. Local profiles and credentials stay out. */
+import { execFileSync } from "node:child_process";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+
+const project = resolve(import.meta.dir, "../..");
+const version = JSON.parse(
+  readFileSync(join(project, "src-tauri/tauri.conf.json"), "utf8"),
+).version;
+const name = `Rowbin-${version}-source`;
+const output = join(project, "release", `${name}.tar.gz`);
+mkdirSync(dirname(output), { recursive: true });
+mkdirSync(join(project, "target"), { recursive: true });
+const temp = mkdtempSync(join(project, "target", "source-"));
+const root = join(temp, name);
+function copy(path: string) {
+  const dest = join(root, path);
+  mkdirSync(dirname(dest), { recursive: true });
+  copyFileSync(join(project, path), dest);
+}
+
+try {
+  for (const path of [
+    "README.md",
+    "AGENTS.md",
+    "LICENSE",
+    ".gitattributes",
+    ".gitignore",
+    "package.json",
+    "bun.lock",
+    "biome.json",
+    "tsconfig.json",
+    "playwright.config.ts",
+    "Cargo.lock",
+    "Cargo.toml",
+    "crates/rowbin/Cargo.toml",
+    "crates/rowbin/catalog/LICENSE",
+    "crates/rowbin/catalog/README.md",
+    ...readdirSync(join(project, "crates/rowbin/catalog"))
+      .filter((file) => /^\d{4}-\d{2}-\d{2}\.json\.gz$/.test(file))
+      .map((file) => join("crates/rowbin/catalog", file)),
+    "crates/transport/Cargo.toml",
+    "src-tauri/Cargo.toml",
+    "src-tauri/build.rs",
+    "src-tauri/tauri.conf.json",
+    ...["Cedar.txt", "Harbor.md", "Linden.txt", "Willow.md", "Teams.csv"].map((name) =>
+      join("desktop/examples/Invoices", name),
+    ),
+    "desktop/examples/Sales.csv",
+    "desktop/examples/Spring plan.md",
+    "desktop/Start here.md",
+    "desktop/index.html",
+    "desktop/icon.svg",
+    "desktop/vite.config.ts",
+  ])
+    copy(path);
+  for (const folder of [
+    "crates/rowbin/src",
+    "crates/transport/src",
+    "desktop/src",
+    "desktop/tests",
+    "e2e",
+    "scripts/desktop",
+    "src-tauri/capabilities",
+    "src-tauri/icons",
+    "src-tauri/src",
+  ]) {
+    for (const item of readdirSync(join(project, folder), {
+      recursive: true,
+      withFileTypes: true,
+    })) {
+      if (item.isFile() && /\.(?:ts|tsx|css|rs|json|swift|sh|sha256|png|icns|pdf)$/.test(item.name))
+        copy(join(item.parentPath, item.name).slice(project.length + 1));
+    }
+  }
+  execFileSync(
+    "tar",
+    [
+      "--uid",
+      "0",
+      "--gid",
+      "0",
+      "--uname",
+      "root",
+      "--gname",
+      "wheel",
+      "-czf",
+      output,
+      "-C",
+      temp,
+      name,
+    ],
+    {
+      env: { ...process.env, COPYFILE_DISABLE: "1" },
+    },
+  );
+  writeFileSync(
+    `${output}.sha256`,
+    execFileSync("shasum", ["-a", "256", `${name}.tar.gz`], { cwd: dirname(output) }),
+  );
+  console.log(`Desktop source archive written to ${output}`);
+} finally {
+  rmSync(temp, { recursive: true, force: true });
+}

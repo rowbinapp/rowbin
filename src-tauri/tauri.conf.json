@@ -1,0 +1,45 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Rowbin",
+  "version": "0.7.0",
+  "identifier": "app.rowbin.desktop",
+  "build": {
+    "frontendDist": "../desktop/dist",
+    "devUrl": "http://127.0.0.1:3417",
+    "beforeDevCommand": "bun run desktop:web",
+    "beforeBuildCommand": "bun run desktop:frontend"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Rowbin",
+        "backgroundThrottling": "throttle",
+        "width": 1440,
+        "height": 920,
+        "minWidth": 820,
+        "minHeight": 540,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost blob: data:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "plugins": { "deep-link": { "desktop": { "schemes": ["rowbin"] } } },
+  "bundle": {
+    "active": true,
+    "category": "Productivity",
+    "targets": ["app"],
+    "icon": ["icons/icon.icns", "icons/icon.png"],
+    "externalBin": ["binaries/rowbin"],
+    "fileAssociations": [
+      { "ext": ["pdf"], "name": "PDF document", "role": "Viewer" },
+      { "ext": ["xlsx"], "name": "Excel spreadsheet", "role": "Editor" },
+      { "ext": ["docx"], "name": "Word document", "role": "Editor" },
+      { "ext": ["md", "markdown", "txt"], "name": "Text document", "role": "Editor" },
+      { "ext": ["csv", "tsv"], "name": "Delimited data", "role": "Editor" }
+    ],
+    "macOS": { "minimumSystemVersion": "14.0" }
+  }
+}

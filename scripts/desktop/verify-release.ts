@@ -1,0 +1,246 @@
+// Verify the actual, unpacked app with only system tools visible to its service.
+// All files, prompts and profile settings here are synthetic and local.
+import { strict as assert } from "node:assert";
+import { execFileSync, spawn } from "node:child_process";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
+
+const cli = resolve(process.argv[2] || "release/rowbin");
+const home = mkdtempSync(join(realpathSync("/tmp"), "rowbin-release-"));
+const env = { HOME: home, ROWBIN_HOME: home, PATH: "/usr/bin:/bin", LANG: "en_US.UTF-8" };
+const service = spawn(cli, ["service"], { env, stdio: ["ignore", "ignore", "inherit"] });
+const run = (...args: string[]) =>
+  JSON.parse(
+    execFileSync(cli, ["--json", ...args], {
+      env,
+      encoding: "utf-8",
+      timeout: 60000,
+    }),
+  );
+try {
+  for (let i = 0; i < 120 && !existsSync(join(home, "workspace-v6.sock")); i++) await Bun.sleep(50);
+  assert(existsSync(join(home, "workspace-v6.sock")), "Bundled service did not start");
+  assert.equal(run("health").protocol, 6);
+  assert.deepEqual(run("templates", "list"), []);
+  const template = {
+    name: "Monthly check",
+    context: "table",
+    action: "ask",
+    instructions: "Verify the monthly totals.",
+    enabled: true,
+  };
+  const config = join(home, "templates.json");
+  writeFileSync(config, JSON.stringify([template]));
+  run("configure", "templates", "--from", config);
+  assert.deepEqual(run("templates", "show", template.name), template);
+  const listing = run("templates", "list");
+  assert.equal(listing[0].name, template.name);
+  assert.equal(listing[0].instructions, undefined);
+  console.log("Packaged template configuration and CLI lookup passed.");
+  const file = join(home, "Sales.csv");
+  const initial = "Name,Amount\nA,6\nB,8\n";
+  writeFileSync(file, initial);
+  const bookmark = run("link", file, "--range", "A1:B3");
+  assert.match(bookmark.appLink, /^rowbin:\/\/file\//);
+  assert.equal(run("link", "--resolve", bookmark.appLink).range, "A1:B3");
+  const chart = run(
+    "chart",
+    "create",
+    "--file",
+    file,
+    "--x",
+    "Name",
+    "--y",
+    "Amount",
+    "--aggregation",
+    "sum",
+  );
+  assert.deepEqual(chart.data.series[0].values, [6, 8]);
+  assert.equal(run("link", "--resolve", chart.appLink).id, chart.id);
+  for (const format of ["svg", "png"]) {
+    const image = join(home, `Sales.${format}`);
+    run("chart", "export", chart.id, "--output", image);
+    const bytes = readFileSync(image);
+    if (format === "png") assert.equal(bytes.toString("ascii", 1, 4), "PNG");
+    else assert.match(bytes.toString(), /<svg/);
+  }
+  const selected = run(
+    "query",
+    "SELECT _row FROM data WHERE Amount > 6",
+    "--file",
+    file,
+    "--select-for",
+    "1",
+  );
+  assert(selected.selectionId);
+  assert.deepEqual(selected.rows, [[3]]);
+  const proposal = run(
+    "propose",
+    file,
+    "--changes",
+    JSON.stringify([{ type: "setCell", cell: "B2", value: "19" }]),
+  );
+  run("apply", proposal.id);
+  run("save", file);
+  const saved = run("chart", "show", chart.id);
+  assert.equal(saved.stale, true);
+  assert.deepEqual(saved.data.series[0].values, [6, 8]);
+  const preview = run("chart", "refresh", chart.id);
+  assert.deepEqual(preview.data.series[0].values, [19, 8]);
+  assert.equal(run("chart", "show", chart.id).version, 1);
+  const refreshed = run(
+    "chart",
+    "refresh",
+    chart.id,
+    "--version",
+    "1",
+    "--confirm",
+    preview.previewToken,
+  );
+  assert.deepEqual(refreshed.data.series[0].values, [19, 8]);
+  assert.equal(refreshed.appLink, chart.appLink);
+  assert.equal(run("chart", "list", "--status", "saved")[0].appLink, chart.appLink);
+  const sample = run(
+    "chart",
+    "preview",
+    "--file",
+    resolve("desktop/examples/Sales.csv"),
+    "--x",
+    "Quarter",
+    "--y",
+    "Revenue",
+    "--aggregation",
+    "sum",
+  );
+  assert.deepEqual(sample.data.series[0].values, [62750, 81700, 99000, 124400]);
+  console.log("Packaged chart links, snapshots, refresh, PNG, SVG and quarterly example passed.");
+  const versions = run("versions", "list", file);
+  assert(versions.active);
+  assert.equal(readFileSync(file, "utf8"), initial);
+  assert.equal(run("versions", "diff", file, versions.versions[1].id).changes[0].after, "19");
+  run("save", file, "--replace-original");
+  assert.match(readFileSync(file, "utf8"), /A,19/);
+  run("versions", "restore", file, versions.versions[1].id);
+  assert.equal(run("inspect", file).rows[1].cells[1], "6");
+  assert.match(readFileSync(file, "utf8"), /A,19/);
+  console.log("Packaged SQL selection, proposal, local save, publish and restore passed.");
+  const src = join(home, "Mixed.pdf");
+  const dest = join(home, "Searchable.pdf");
+  copyFileSync("desktop/tests/fixtures/reader.pdf", src);
+  const catalog = run("providers", "catalog");
+  assert(catalog.providers.length >= 330);
+  assert.equal(
+    run("providers", "set", "local", "--preset", "ollama").url,
+    "http://127.0.0.1:11434/v1",
+  );
+  assert.equal(run("ocr", src).result.recognized, 3);
+  assert.deepEqual(
+    run("query", "SELECT _row,method FROM data WHERE content LIKE '%5842%'", "--file", src).rows,
+    [[2, "ocr"]],
+  );
+  run("export", src, "--format", "searchable-pdf", "--to", dest);
+  assert.match(run("inspect", dest, "--range", "2").sections[0].text, /Москва/);
+  execFileSync("xcrun", ["swift", "scripts/desktop/verify-pdf.swift", src, dest], {
+    stdio: "inherit",
+    timeout: 90000,
+  });
+  console.log("Offline provider catalog, OCR, PDF SQL and searchable export passed.");
+
+  const fixtures = join(home, "Invoices");
+  mkdirSync(fixtures);
+  for (const file of ["Cedar.txt", "Harbor.md", "Linden.txt", "Willow.md", "Teams.csv"]) {
+    copyFileSync(join("desktop/examples/Invoices", file), join(fixtures, file));
+  }
+  const proj = run("project", "create", "Invoices", "--root", fixtures, "--wait");
+  const id = proj.id;
+  assert.equal(proj.files, 5);
+  assert.equal(proj.errors, 0);
+  const hits = run("project", "search", "proofs", "--project", id).items;
+  assert.equal(hits[0].name, "Harbor.md");
+  assert.match(
+    run("project", "passage", id, hits[0].file, hits[0].revision, String(hits[0].part)).body,
+    /proofs/,
+  );
+  const link = run("project", "records", id, "--kind", "csv").items[0];
+  const layout = {
+    fields: [
+      {
+        id: "team",
+        label: "Team",
+        type: "link",
+        lookup: { field: "document", file: link.id, key: "Document", display: "Team" },
+      },
+    ],
+    views: [
+      { id: "payable", name: "Payable", filters: [{ field: "team", op: "filled" }], group: "team" },
+    ],
+    blocks: [
+      { id: "title", type: "heading", text: "Accounts payable" },
+      { id: "table", type: "view", view: "payable" },
+    ],
+  };
+  run("project", "layout", id, JSON.stringify(layout), "--version", String(proj.version));
+  const pending = run("project", "records", id);
+  const entries = pending.items
+    .filter((r: { id: string }) => r.id !== link.id)
+    .map((r: { id: string; revision: string }) => ({ file: r.id, revision: r.revision }));
+  assert.equal(entries.length, 4);
+  assert.deepEqual(run("project", "query", id, "SELECT count(Team) FROM data").rows, [[0]]);
+  const decisions = run(
+    "project",
+    "review",
+    id,
+    "accept",
+    JSON.stringify(entries),
+    "--epoch",
+    String(pending.epoch),
+  );
+  assert.equal(decisions.reviewed, 4);
+  assert.deepEqual(
+    run(
+      "project",
+      "query",
+      id,
+      "SELECT Team,count(*) FROM data GROUP BY Team ORDER BY Team",
+      "--view",
+      "payable",
+    ).rows,
+    [
+      ["Marketing", 2],
+      ["Operations", 2],
+    ],
+  );
+  const output = join(home, "Payable.xlsx");
+  assert.equal(run("project", "export", id, output, "--view", "payable").rows, 4);
+  assert.equal(run("inspect", output).rows[1].cells.at(-1), "Marketing");
+  run("project", "remove", id, "--confirm");
+  assert(existsSync(join(fixtures, "Cedar.txt")));
+  const scanned = run("project", "create", "Search", "--root", home, "--wait");
+  const scan = run("project", "search", "Москва", "--project", scanned.id, "--kind", "pdf").items;
+  assert(
+    scan.some(
+      (s: { name: string; part: number; method: string }) =>
+        s.name === "Mixed.pdf" && s.part === 2 && s.method === "ocr",
+    ),
+  );
+  run("project", "remove", scanned.id, "--confirm");
+  console.log(
+    "Packaged project search, OCR evidence, spreadsheet links, review, SQL and XLSX export passed.",
+  );
+} finally {
+  if (service.exitCode === null)
+    await new Promise<void>((done) => {
+      service.once("close", () => done());
+      service.kill("SIGTERM");
+    });
+  rmSync(home, { recursive: true, force: true });
+}

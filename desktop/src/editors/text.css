@@ -1,0 +1,94 @@
+.writing {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  position: relative;
+  user-select: text;
+}
+.source,
+.md-preview {
+  min-width: 0;
+  flex: 1;
+  overflow: auto;
+}
+.source .cm-editor {
+  height: 100%;
+  font-size: 14px;
+}
+.source .cm-editor.cm-focused {
+  outline: none;
+}
+.source .cm-scroller {
+  font-family: var(--mono);
+  line-height: 1.72;
+}
+.source .cm-content {
+  padding: 23px 0 80px;
+}
+.source .cm-line {
+  padding: 0 16px;
+}
+.source .cm-gutters {
+  background: white;
+  border-right: 1px solid #eef0f5;
+  color: #8b92a0;
+  font-size: 12px;
+  line-height: 2;
+}
+.source .cm-activeLineGutter,
+.source .cm-activeLine {
+  background: #f5f8fc;
+}
+.source .cm-lineNumbers .cm-gutterElement {
+  padding: 0 7px;
+}
+.source.wrapped .cm-content {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+.source .cm-panels {
+  background: #f7f8fa;
+  color: var(--ink);
+  padding: 7px;
+}
+.source .cm-panel input,
+.source .cm-panel button {
+  border-radius: 5px;
+  border: 1px solid #cbd2db;
+  background: white;
+  font: 12px "Geist Variable";
+  padding: 5px 7px;
+}
+.outline {
+  width: clamp(120px, 22%, 220px);
+  border-right: 1px solid var(--line);
+  padding: 15px 8px;
+  font-size: 12px;
+  overflow: auto;
+}
+.outline strong,
+.outline p {
+  display: block;
+  margin: 6px 9px;
+}
+.outline button {
+  width: 100%;
+  text-align: left;
+  padding: 5px 7px;
+  overflow-wrap: anywhere;
+  border-radius: 5px;
+}
+.outline button:hover {
+  background: var(--tone);
+}
+.md-preview {
+  padding: 25px 32px 70px;
+  border-left: 1px solid var(--line);
+}
+.md-preview .rb-markdown {
+  max-width: 720px;
+  margin: 0 auto;
+  font-size: 15px;
+  line-height: 1.72;
+}

@@ -1,0 +1,137 @@
+use crate::{
+    jobs::Runtime,
+    mcp, providers, query,
+    store::{Store, required},
+};
+use anyhow::{Context, Result, ensure};
+use rowbin_transport::{VERSION, home, read, socket, write};
+use serde_json::{Value, json};
+use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, sync::Arc, time::Duration};
+use tokio::{
+    net::{UnixListener, UnixStream},
+    sync::Semaphore,
+    time::timeout,
+};
+
+impl Runtime {
+    pub async fn dispatch(&self, body: Value) -> Result<Value> {
+        let op = required(&body, "op")?.to_string();
+        match op.as_str() {
+            "shareCall" | "shareCatalog" | "shareList" | "shareSave" | "shareRemove"
+            | "shareInstall" | "shareVerify" | "shareLog" | "shareTask" => {
+                crate::sharing::dispatch(self, &body).await
+            }
+            "pdfPage" | "pdfRender" | "pdfStop" | "pdfClear" => self.page(&op, body).await,
+            "inspect" | "query" if crate::pdf::has_pdf(&body) => self.pdf_read(body).await,
+            "pdfChunk" => self.exports.chunk(&body),
+            "project" => {
+                let runtime = self.clone();
+                tokio::task::spawn_blocking(move || {
+                    crate::projects::dispatch(&runtime.store, &runtime.indexer, &body)
+                })
+                .await?
+            }
+            "templates" => crate::templates::manage(&self.store, &body),
+            "health" => Ok(json!({"version":env!("CARGO_PKG_VERSION"),"protocol":VERSION})),
+            "start" | "job" | "jobs" | "cancel" | "resume" | "approve" => {
+                self.handle(&op, body).await
+            }
+            "providerCatalog" | "refreshCatalog" | "providerChoices" | "providers"
+            | "providerLogin" | "providerReconnect" | "providerDisconnect" | "providerSet"
+            | "providerCheck" | "providerRemove" | "providerDefault" | "providerModels"
+            | "settings" | "servers" | "commands" | "serverToken" | "setSettings" => {
+                providers::manage(&self.store, &op, &body).await
+            }
+            "discover" => {
+                let servers = self.store.setting("servers")?;
+                let server = servers
+                    .as_array()
+                    .and_then(|a| {
+                        a.iter()
+                            .find(|s| s["name"] == body["name"] && s["enabled"] == true)
+                    })
+                    .context("Enable this server in Settings first")?;
+                mcp::external(server, None).await
+            }
+            _ => {
+                let store = self.store.clone();
+                tokio::task::spawn_blocking(move || {
+                    if op == "chart" {
+                        crate::charts::dispatch(&store, &body)
+                    } else if op == "link" {
+                        crate::links::make(&store, &body)
+                    } else if op == "resolveLink" {
+                        crate::links::resolve(&store, required(&body, "url")?)
+                    } else if op == "query" {
+                        query::run(&store, &body)
+                    } else {
+                        let mut out = store.files(&op, &body)?;
+                        if op == "proposals" && body["root"].is_string() {
+                            mcp::visual::decorate(&store, &body, &mut out);
+                        }
+                        Ok(out)
+                    }
+                })
+                .await?
+            }
+        }
+    }
+}
+async fn respond(mut stream: UnixStream, state: Runtime) -> Result<()> {
+    let mut envelope = timeout(Duration::from_secs(15), read(&mut stream)).await??;
+    ensure!(envelope["v"] == VERSION, "Incompatible workspace version");
+    let response = match state.dispatch(envelope["body"].take()).await {
+        Ok(data) => json!({"result":data}),
+        Err(e) => json!({"error":format!("{e:#}")}),
+    };
+    timeout(Duration::from_secs(30), write(&mut stream, &response)).await??;
+    Ok(())
+}
+struct Cleanup(PathBuf);
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+pub async fn serve() -> Result<()> {
+    let dir = home()?;
+    let lock = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join("service.lock"))?;
+    match lock.try_lock() {
+        Ok(()) => (),
+        Err(fs::TryLockError::WouldBlock) => return Ok(()),
+        Err(e) => return Err(e.into()),
+    }
+    let path = socket()?;
+    if path.exists() {
+        fs::remove_file(&path)?;
+    }
+    let state = Runtime::new(Store::start(&dir)?);
+    let listener = UnixListener::bind(&path)?;
+    let _cleanup = Cleanup(path.clone());
+    state.indexer.watch(state.store.clone());
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+    let pool = Arc::new(Semaphore::new(16));
+    loop {
+        tokio::select! {
+            incoming=listener.accept()=>{
+                let (stream,_)=incoming?;
+                let permit=pool.clone().acquire_owned().await?;
+                let worker=state.clone();
+                tokio::spawn(async move {
+                    let _guard=permit;
+                    if let Err(e)=respond(stream,worker).await{eprintln!("Workspace request: {e}")}
+                });
+            }
+            _=tokio::signal::ctrl_c()=>break,
+            _=tokio::time::sleep(Duration::from_secs(300))=>{
+                if pool.available_permits()==16 && state.idle().await{break}
+            }
+        }
+    }
+    Ok(())
+}

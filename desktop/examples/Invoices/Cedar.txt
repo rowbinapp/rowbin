@@ -1,0 +1,10 @@
+Invoice 101
+
+Supplier  Cedar Office
+Invoice number  INV-101
+Due date  2026-06-05
+
+Printer paper and envelopes
+Total  $225.00
+
+Payment in USD

@@ -1,0 +1,17 @@
+[package]
+name = "rowbin-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Local workspace for documents, data and MCP clients"
+
+[dependencies]
+arboard = { version = "3", default-features = false }
+rowbin-transport.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }

@@ -1,0 +1,10 @@
+Invoice 103
+
+Supplier  Linden Labs
+Invoice number  INV-103
+Due date  2026-06-19
+
+Inventory label readers
+Total  $525.00
+
+Payment in USD
