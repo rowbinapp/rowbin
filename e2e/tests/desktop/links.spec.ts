@@ -75,7 +75,7 @@ test("text deep links locate the same Unicode excerpt after switching files", as
   await desktop.open(path);
   const editor = page.locator(".file-view.current .cm-content");
   await editor.click();
-  await page.keyboard.press("Meta+Home");
+  await page.keyboard.press("ControlOrMeta+Home");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Home");

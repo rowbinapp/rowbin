@@ -47,6 +47,7 @@ test("choose a format, customize recommendations, cancel and restore them", asyn
   await desktop.open(desktop.file("Sales.csv", "Name,Sales\nMay,315\n"));
   await expect(page.getByRole("grid", { name: "CSV data" })).toBeVisible();
   await expect(button("SQL")).toHaveCount(0);
+  await expect(button("Chart")).toHaveCount(0);
   await page.keyboard.press("Meta+j");
   await expect(button("Enrich table")).toBeVisible();
   await expect(button("Create chart")).toHaveCount(0);
@@ -67,6 +68,7 @@ test("choose a format, customize recommendations, cancel and restore them", asyn
   await button("Save changes").click();
   await expect(button("Charts")).toBeVisible();
   await expect(button("SQL")).toBeVisible();
+  await expect(button("Chart")).toBeVisible();
   await page.reload();
   await expect(button("Charts")).toBeVisible();
   await expect(page.locator(".new-types button")).toHaveCount(5);

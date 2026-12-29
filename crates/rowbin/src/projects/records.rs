@@ -324,12 +324,17 @@ pub(super) fn unfiltered(store: &Store, proj: &Project, p: &Value) -> Result<Vec
 }
 
 fn rows(store: &Store, proj: &Project, p: &Value, view: &Value) -> Result<Vec<Value>> {
-    Ok(select_rows(unfiltered(store, proj, p)?, p, view))
+    Ok(select_rows(
+        unfiltered(store, proj, p)?,
+        p,
+        view,
+        !proj.fields().is_empty(),
+    ))
 }
-fn select_rows(mut result: Vec<Value>, p: &Value, view: &Value) -> Vec<Value> {
+fn select_rows(mut result: Vec<Value>, p: &Value, view: &Value, has_fields: bool) -> Vec<Value> {
     let query = p["filter"].as_str().unwrap_or("").to_lowercase();
     result.retain(|r| {
-        (p["review"] != true || r["status"] != "ready")
+        (p["review"] != true || (r["status"] != "ready" && (has_fields || r["status"] != "new")))
             && (p["kind"].as_str().is_none_or(|kind| r["kind"] == kind))
             && (p["status"].as_str().is_none_or(|s| r["status"] == s))
             && (query.is_empty()
@@ -398,7 +403,7 @@ pub(super) fn read(store: &Store, proj: &Project, p: &Value) -> Result<Value> {
             pending_sums[key] = json!(excluded[i]);
         }
     }
-    let all = select_rows(records, p, &v);
+    let all = select_rows(records, p, &v, !proj.fields().is_empty());
     let total = all.len();
     let count = all.iter().filter(|r| r["state"] != "missing").count();
     let mut items = vec![];

@@ -208,22 +208,51 @@ export function Search({ hub, project }: { hub: ProjectSpace; project?: string }
     </Modal>
   );
 }
+function findQuoteRange(body: string, literal: string): [number, number] | null {
+  const exact = body.indexOf(literal);
+  if (exact >= 0) return [exact, exact + literal.length];
+  const target = literal.split(/\s+/).filter(Boolean).join(" ");
+  if (!target) return null;
+  let norm = "";
+  const map: number[] = [];
+  let inSpace = false;
+  for (let i = 0; i < body.length; i++) {
+    if (/\s/.test(body[i])) {
+      if (norm.length && !inSpace) {
+        norm += " ";
+        map.push(i);
+        inSpace = true;
+      }
+    } else {
+      norm += body[i];
+      map.push(i);
+      inSpace = false;
+    }
+  }
+  const at = norm.indexOf(target);
+  if (at < 0) return null;
+  const start = map[at];
+  const last = map[at + target.length - 1];
+  return start !== undefined && last !== undefined ? [start, last + 1] : null;
+}
 function Highlight({ body, quote }: { body: string; quote: string }) {
   const ref = useRef<HTMLElement>(null);
   const literal = quote
     .split(/\s*…\s*/)
     .sort((a, b) => b.length - a.length)[0]
     ?.trim();
-  const at = literal ? body.indexOf(literal) : -1;
+  const range = literal ? findQuoteRange(body, literal) : null;
+  const start = range ? range[0] : -1;
   useEffect(() => {
-    if (at >= 0) ref.current?.scrollIntoView({ block: "center" });
-  }, [at]);
-  if (at < 0) return <>{body}</>;
+    if (start >= 0) ref.current?.scrollIntoView({ block: "center" });
+  }, [start]);
+  if (!range) return <>{body}</>;
+  const [from, to] = range;
   return (
     <>
-      {body.slice(0, at)}
-      <mark ref={ref}>{literal}</mark>
-      {body.slice(at + literal.length)}
+      {body.slice(0, from)}
+      <mark ref={ref}>{body.slice(from, to)}</mark>
+      {body.slice(to)}
     </>
   );
 }

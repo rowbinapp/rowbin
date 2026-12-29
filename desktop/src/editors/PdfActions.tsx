@@ -86,6 +86,7 @@ export default function PdfActions({
   );
   const [pack, select] = useState(codes.split(","));
   const [force, refresh] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [format, choose] = useState(info?.signed ? "pdf" : "searchable-pdf");
   const [busy, wait] = useState(false);
   const range = normalizeRange(raw, total);
@@ -238,16 +239,29 @@ export default function PdfActions({
               <input type="checkbox" checked={force} onChange={(e) => refresh(e.target.checked)} />
               Recognize again, including cached pages
             </label>
-            <button
-              type="button"
-              className="link"
-              onClick={() => {
-                clear();
-                close();
-              }}
-            >
-              Clear this document’s recognition cache
-            </button>
+            {confirmClear ? (
+              <div className="rb-row">
+                <span className="muted">Remove cached OCR for all pages?</span>
+                <span className="spacer" />
+                <button type="button" className="rb-btn" onClick={() => setConfirmClear(false)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="rb-btn danger"
+                  onClick={() => {
+                    clear();
+                    close();
+                  }}
+                >
+                  Clear cache
+                </button>
+              </div>
+            ) : (
+              <button type="button" className="link" onClick={() => setConfirmClear(true)}>
+                Clear this document’s recognition cache
+              </button>
+            )}
           </>
         )}
         {action === "pin" && (

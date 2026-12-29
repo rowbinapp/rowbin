@@ -27,6 +27,7 @@ export function locationEnd(hit: Location) {
     : locationCell(hit);
 }
 export interface EditorApi {
+  commit?: () => void;
   reveal?: (hit: Location) => void | Promise<void>;
   snapshot: () => Promise<Uint8Array>;
   goToPage?: (page: number) => void;
@@ -116,6 +117,13 @@ export class Session {
     this.timer = setTimeout(() => void this.flush().catch(() => {}), 1100);
     this.notify();
   };
+  revertUnflushed(baseline: number) {
+    if (!this.alive || this.meta.dirty || this.written !== baseline) return false;
+    clearTimeout(this.timer);
+    this.version = baseline;
+    this.notify();
+    return true;
+  }
   dispose() {
     this.alive = false;
     clearTimeout(this.timer);

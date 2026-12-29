@@ -324,6 +324,8 @@ test("project page handles slash commands, references, block reordering and proj
     await page.getByLabel("Edit text block").fill("Review @");
     await page.getByLabel("Find a reference").fill("Apex");
     await page.getByTitle("Mention record Apex.txt").click();
+    await expect(page.getByLabel("Edit text block")).toBeFocused();
+    await page.keyboard.press("Escape");
     await page.locator(".project-mention").click();
     await expect(page.getByRole("dialog")).toContainText("Apex.txt");
     await page.keyboard.press("Escape");

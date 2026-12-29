@@ -1,9 +1,10 @@
 import { ChartColumn, ChevronLeft, ChevronRight, Download, Expand } from "lucide-react";
 import Papa from "papaparse";
 import { useEffect, useRef, useState } from "react";
-import { basename, type Proposal, type QueryResult, type Row } from "./bridge";
+import { asError, basename, type Proposal, type QueryResult, type Row } from "./bridge";
 import type { ChartSource } from "./charts";
 import { exportDataset } from "./datasets";
+import { InlineDiff } from "./diff";
 import { IconButton, Modal } from "./ui";
 import type { ReviewAction, Workbench } from "./workbench";
 
@@ -222,6 +223,63 @@ export function Result({
     </div>
   );
 }
+function ReviewDiffTable({ changes }: { changes: Proposal["preview"] }) {
+  const [page, goto] = useState(0);
+  const size = 50;
+  const max = Math.max(0, Math.ceil(changes.length / size) - 1);
+  const offset = Math.min(max, page) * size;
+  return (
+    <>
+      <div className="result-data">
+        <table>
+          <thead>
+            <tr>
+              <th>Location</th>
+              <th>Before</th>
+              <th>After</th>
+            </tr>
+          </thead>
+          <tbody>
+            {changes.slice(offset, offset + size).map((change, i) => (
+              <tr key={offset + i}>
+                <td>{change.at}</td>
+                <td>
+                  <span className="diff-text">
+                    <InlineDiff before={change.before} after={change.after} side="before" />
+                  </span>
+                </td>
+                <td>
+                  <span className="diff-text">
+                    <InlineDiff before={change.before} after={change.after} side="after" />
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {changes.length > size && (
+        <div className="rb-row pager">
+          <IconButton
+            icon={ChevronLeft}
+            label="Previous page"
+            disabled={offset === 0}
+            onClick={() => goto(Math.max(0, Math.min(max, page) - 1))}
+          />
+          <span>
+            {offset + 1}–{Math.min(changes.length, offset + size)} of {changes.length}
+          </span>
+          <IconButton
+            icon={ChevronRight}
+            label="Next page"
+            disabled={Math.min(max, page) >= max}
+            onClick={() => goto(Math.min(max, page + 1))}
+          />
+        </div>
+      )}
+    </>
+  );
+}
 export function Review({
   wb,
   item,
@@ -242,7 +300,7 @@ export function Review({
     try {
       if (await wb.review(item, action)) close();
     } catch (e) {
-      fail(String(e));
+      fail(asError(e));
     } finally {
       working(false);
     }
@@ -272,10 +330,7 @@ export function Review({
           >
             Copy review link
           </button>
-          <DataTable
-            columns={["Location", "Before", "After"]}
-            rows={changes.map((change) => [change.at, change.before, change.after])}
-          />
+          <ReviewDiffTable changes={changes} />
           <p>
             Keep a local version to continue editing without changing the original. You can compare
             versions or restore an earlier one in Version history.

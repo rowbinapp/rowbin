@@ -181,7 +181,7 @@ type Dialog =
   | { type: "create"; starter?: "invoices" }
   | { type: "settings" | "history" }
   | { type: "search"; project?: string }
-  | { type: "record"; file: string; field?: string }
+  | { type: "record"; file: string; field?: string; files?: string[] }
   | { type: "view"; view: View; edit?: boolean }
   | { type: "field"; field?: Field }
   | {

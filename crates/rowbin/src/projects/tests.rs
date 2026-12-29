@@ -457,3 +457,31 @@ fn unresolved_drafts_are_never_indexed_and_reviewing_a_change_retires_only_stale
     );
     Ok(())
 }
+
+#[test]
+fn empty_schema_project_keeps_review_count_zero_until_fields_exist() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let docs = dir.path().join("docs");
+    fs::create_dir(&docs)?;
+    fs::write(docs.join("one.txt"), "Invoice Cedar\n")?;
+    let store = Store::start(dir.path())?;
+    let index = Indexer::default();
+    let proj = create(&store, &json!({"roots":[docs],"name":"InboxCheck"}))?["id"].clone();
+    let rpc = |mut body: Value| -> Result<Value> {
+        body["project"] = proj.clone();
+        dispatch(&store, &index, &body)
+    };
+    rpc(json!({"action":"index"}))?;
+    assert!(index.next(&store)?);
+    let info = rpc(json!({"action":"info"}))?;
+    assert_eq!(info["files"], 1);
+    assert_eq!(info["review"], 0);
+    assert_eq!(info["changed"], 1);
+    assert_eq!(rpc(json!({"action":"records","review":true}))?["total"], 0);
+    rpc(
+        json!({"action":"layout","version":1,"fields":[{"id":"vendor","label":"Vendor","type":"text"}]}),
+    )?;
+    assert_eq!(rpc(json!({"action":"info"}))?["review"], 1);
+    assert_eq!(rpc(json!({"action":"records","review":true}))?["total"], 1);
+    Ok(())
+}

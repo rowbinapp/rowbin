@@ -1,6 +1,33 @@
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expect, expectDesktopAccessibility, test } from "../../fixtures/desktop";
+
+function mockClient(home: string, bin: string) {
+  if (process.platform === "darwin") {
+    symlinkSync("/usr/bin/false", join(bin, "pi"));
+    const bundle = join(home, "Applications/Claude.app/Contents");
+    mkdirSync(bundle, { recursive: true });
+    writeFileSync(join(bundle, "Info.plist"), "");
+    return {
+      id: "claude-desktop",
+      label: "Claude Desktop",
+      path: join(home, "Library/Application Support/Claude/claude_desktop_config.json"),
+    };
+  }
+  // Exercise Linux CLI discovery with a Pi registration in the test profile.
+  const path = join(home, ".pi/agent/mcp.json");
+  writeFileSync(
+    join(bin, "pi"),
+    `#!${process.execPath}
+const [mcp, add, name, separator, command, ...args] = process.argv.slice(2);
+if (mcp !== "mcp" || add !== "add" || separator !== "--") process.exit(1);
+const config = { mcpServers: { [name]: { command, args } } };
+require("node:fs").writeFileSync(${JSON.stringify(path)}, JSON.stringify(config));
+`,
+    { mode: 0o755 },
+  );
+  return { id: "pi", label: "Pi", path };
+}
 
 test.use({ firstRun: true, isolatedAgents: true });
 test("connect multiple agents, recover one failure and opt a project into a single share", async ({
@@ -9,15 +36,11 @@ test("connect multiple agents, recover one failure and opt a project into a sing
 }, info) => {
   const dir = join(desktop.home, ".local/bin");
   mkdirSync(dir, { recursive: true });
-  for (const name of ["codex", "claude", "pi", "opencode", "agy", "grok", "code"])
+  for (const name of ["codex", "claude", "opencode", "agy", "grok", "code"])
     symlinkSync("/usr/bin/false", join(dir, name));
-  const bundle = join(desktop.home, "Applications/Claude.app/Contents");
-  mkdirSync(bundle, { recursive: true });
-  writeFileSync(join(bundle, "Info.plist"), "");
-  const config = join(desktop.home, "Library/Application Support/Claude");
-  mkdirSync(config, { recursive: true });
-  const path = join(config, "claude_desktop_config.json");
-  writeFileSync(path, "{bad");
+  const client = mockClient(desktop.home, dir);
+  mkdirSync(dirname(client.path), { recursive: true });
+  writeFileSync(client.path, "{bad");
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const box = (name: string) => page.getByRole("checkbox", { name, exact: true });
   const shares = async () =>
@@ -29,14 +52,14 @@ test("connect multiple agents, recover one failure and opt a project into a sing
   await page.setViewportSize({ width: 1440, height: 920 });
   await page.getByText("Invoices & bookkeeping", { exact: true }).click();
   await button("Continue").click();
-  await expect(box("Claude Desktop")).toBeVisible();
+  await expect(box(client.label)).toBeVisible();
   await button("Back").click();
   await expect(page.getByRole("radio", { name: "Invoices & bookkeeping" })).toBeChecked();
   await button("Continue").click();
   await expect(box("Codex")).toHaveCount(1);
   await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(0);
   await button("Refresh detection").click();
-  await box("Claude Desktop").check();
+  await box(client.label).check();
   await box("VS Code").check();
   await expect(button("Review access")).toBeDisabled();
   await page.screenshot({ path: info.outputPath("agents.png"), animations: "disabled" });
@@ -50,7 +73,7 @@ test("connect multiple agents, recover one failure and opt a project into a sing
   await expect(button("Retry")).toBeEnabled();
   await expect(page.getByText("Manual setup required")).toBeVisible();
   expect(await shares()).toHaveLength(1);
-  writeFileSync(path, "{}");
+  writeFileSync(client.path, "{}");
   await button("Retry").click();
   await expect(page.getByText("Verified", { exact: true })).toBeVisible();
   await expect(page.getByText(/Inspect the invoices in my shared folder/)).toBeVisible();
@@ -71,13 +94,13 @@ test("connect multiple agents, recover one failure and opt a project into a sing
   await button("New invoice register").click();
   await button("Choose folder").click();
   const project = page.getByRole("dialog");
-  const claude = project.getByRole("checkbox", { name: /Claude Desktop/ });
-  await expect(claude).not.toBeChecked();
-  await claude.check();
+  const connection = project.getByRole("checkbox", { name: new RegExp(client.label) });
+  await expect(connection).not.toBeChecked();
+  await connection.check();
   await project.getByRole("button", { name: "Create project" }).click();
   await expect(project).not.toBeVisible();
   const connected = await shares();
-  expect(connected.find((x) => x.client === "claude-desktop")?.projects).toHaveLength(1);
+  expect(connected.find((x) => x.client === client.id)?.projects).toHaveLength(1);
   expect(connected.find((x) => x.client === "vscode")?.projects).toHaveLength(0);
   await page.reload();
   await expect(button("New invoice register")).toBeVisible();

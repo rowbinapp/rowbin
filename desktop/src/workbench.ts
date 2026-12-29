@@ -254,8 +254,67 @@ export class Workbench {
     this.settings = settings;
     this.notify();
   };
+  private persistSession() {
+    if (import.meta.env.MODE === "desktop_test" || import.meta.env.MODE === "desktop_native_test")
+      return;
+    try {
+      const payload = {
+        tabs: this.tabs.map((t) => t.path),
+        active: this.active?.path ?? "",
+        directory: this.directory,
+      };
+      localStorage.setItem("rowbinSession", JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota or private mode restrictions.
+    }
+  }
+  private async restoreSession() {
+    if (
+      import.meta.env.MODE === "desktop_test" ||
+      import.meta.env.MODE === "desktop_native_test" ||
+      this.tabs.length > 0
+    )
+      return;
+    let saved: { tabs?: string[]; active?: string; directory?: string } | null = null;
+    try {
+      const raw = localStorage.getItem("rowbinSession");
+      if (raw) saved = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (!saved) return;
+    if (typeof saved.directory === "string" && saved.directory) {
+      try {
+        const files = await rpc<FileItem[]>("list", { path: saved.directory });
+        this.directory = saved.directory;
+        this.files = files;
+        this.notify();
+      } catch {
+        // Folder may have been moved or removed since last run.
+      }
+    }
+    const paths = Array.isArray(saved.tabs) ? saved.tabs : [];
+    for (const path of paths) {
+      if (typeof path !== "string" || !path) continue;
+      if (this.tabs.some((t) => t.path === path)) continue;
+      try {
+        const file = await rpc<OpenFile>("open", { path });
+        this.attach(file);
+      } catch {
+        // Skip files that are no longer available without interrupting startup.
+      }
+    }
+    if (saved.active) {
+      const match = this.tabs.find((t) => t.path === saved.active);
+      if (match) this.select(match);
+    }
+    this.persistSession();
+  }
   async connect() {
     await this.run(this.setup);
+    // New profiles start in workspace setup. Older profiles have no feature setting.
+    if (this.settings && this.settings.workspaceFeatures?.onboarded !== false)
+      await this.restoreSession();
     this.initializing = false;
     this.notify();
     const stop = await bindNative(
@@ -287,7 +346,8 @@ export class Workbench {
             void this.run(() => this.folder());
             break;
           case "save":
-            void this.save();
+            if (this.projects.active) void this.run(this.projects.flush);
+            else void this.save();
             break;
           case "save-as":
             void this.save(this.active, true);
@@ -400,6 +460,7 @@ export class Workbench {
     this.menu = false;
     if (doc && this.projects.draft) void this.projects.flush().catch(this.report);
     this.active = doc;
+    this.persistSession();
     this.notify();
     if (doc) void doc.refresh().catch(this.report);
   };
@@ -449,6 +510,7 @@ export class Workbench {
     this.tabs.push(doc);
     this.active = doc;
     this.menu = false;
+    this.persistSession();
     this.notify();
     if (doc.meta.dirty) this.say(`Recovered the draft of ${doc.meta.name}`);
   }
@@ -459,20 +521,44 @@ export class Workbench {
     const files = await rpc<FileItem[]>("list", { path: dir });
     this.directory = dir;
     this.files = files;
+    this.persistSession();
     if (!this.explorerVisible) this.toggleSide();
     this.notify();
   };
+  private sameFiles(a: FileItem[], b: FileItem[]) {
+    return (
+      a.length === b.length &&
+      a.every(
+        (item, i) =>
+          item.path === b[i]?.path &&
+          !!item.folder === !!b[i]?.folder &&
+          !!item.dirty === !!b[i]?.dirty &&
+          (item.localVersion ?? null) === (b[i]?.localVersion ?? null),
+      )
+    );
+  }
   private async updateRecent() {
-    this.recent = await rpc<FileItem[]>("recent");
-    this.notify();
-    if (this.directory)
+    let changed = false;
+    const recent = await rpc<FileItem[]>("recent");
+    if (!this.sameFiles(this.recent, recent)) {
+      this.recent = recent;
+      changed = true;
+    }
+    if (this.directory) {
       try {
-        this.files = await rpc<FileItem[]>("list", { path: this.directory });
-        this.notify();
+        const files = await rpc<FileItem[]>("list", { path: this.directory });
+        if (!this.sameFiles(this.files, files)) {
+          this.files = files;
+          changed = true;
+        }
       } catch {
         this.directory = "";
-        this.notify();
+        this.files = [];
+        this.persistSession();
+        changed = true;
       }
+    }
+    if (changed) this.notify();
   }
   private async target(path: string) {
     if (this.tabs.some((t) => t.path === path))
@@ -519,7 +605,7 @@ export class Workbench {
         : undefined;
       if (dest === null) return;
       if (dest === doc.path && doc.meta.localVersion)
-        throw Error("Choose a different file or use Replace original in Version history.");
+        throw Error("Choose a different file or use Replace original in the local version banner.");
       if (dest && dest !== doc.path) {
         const expected = await this.target(dest);
         if (expected === null) return;
@@ -560,6 +646,7 @@ export class Workbench {
       this.tabs.splice(index, 1);
       doc.dispose();
       if (this.active === doc) this.active = this.tabs[index] ?? this.tabs.at(-1) ?? null;
+      this.persistSession();
       this.notify();
       await this.updateRecent();
     });

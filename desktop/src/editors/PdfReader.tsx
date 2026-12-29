@@ -236,7 +236,7 @@ export default function PdfReader({ doc, active, ask, report }: EditorProps) {
     if (!el || !old.length) return;
     const i = pageAt(old, el.scrollTop + 20);
     const fraction = Math.max(0, (el.scrollTop - old[i].top) / old[i].outerHeight);
-    el.scrollTop = Math.max(0, layout.pages[i].top + fraction * layout.pages[i].outerHeight - 14);
+    el.scrollTop = Math.max(0, layout.pages[i].top + fraction * layout.pages[i].outerHeight);
     el.scrollLeft = Math.max(0, (layout.width - el.clientWidth) / 2);
     setScroll(el.scrollTop);
   }, [layout]);
@@ -249,6 +249,10 @@ export default function PdfReader({ doc, active, ask, report }: EditorProps) {
   const last = pageAt(layout.pages, scroll + size.height);
   const currentZoom = zoom ?? (layout.pages[index].width / info.pages[index][0]) * 0.75;
   const percent = Math.round(100 * currentZoom);
+  const zoomStep = useCallback(
+    (by: number) => scale(Math.max(0.25, Math.min(4, Math.round((currentZoom + by) * 10) / 10))),
+    [currentZoom],
+  );
   useEffect(() => {
     doc.languages = languages;
     doc.setSelection({ range: String(current), detail: `Page ${current} of ${total}` });
@@ -274,19 +278,26 @@ export default function PdfReader({ doc, active, ask, report }: EditorProps) {
     if (!active) return;
     function keys(e: KeyboardEvent) {
       if (document.querySelector("dialog[open]") || !viewport.current) return;
-      if (
-        (e.ctrlKey || e.metaKey) &&
-        e.key.toLowerCase() === "f" &&
-        !(e.target as HTMLElement).closest(".agent-panel")
-      ) {
+      if (!(e.ctrlKey || e.metaKey) || (e.target as HTMLElement).closest(".agent-panel")) return;
+      const key = e.key.toLowerCase();
+      if (key === "f") {
         e.preventDefault();
         showFind(true);
         setTimeout(() => searchInput.current?.select(), 0);
+      } else if (key === "=" || key === "+") {
+        e.preventDefault();
+        zoomStep(0.1);
+      } else if (key === "-") {
+        e.preventDefault();
+        zoomStep(-0.1);
+      } else if (key === "0") {
+        e.preventDefault();
+        scale(null);
       }
     }
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
-  }, [active]);
+  }, [active, zoomStep]);
   useEffect(() => {
     if (find) searchInput.current?.focus();
   }, [find]);
@@ -524,7 +535,7 @@ export default function PdfReader({ doc, active, ask, report }: EditorProps) {
         </form>
       )}
       <div className="pdf-content">
-        {rail && active && (
+        {rail && (
           <Thumbnails current={current} total={total} meta={meta} rotation={angle} go={go} />
         )}
         <section
@@ -547,8 +558,7 @@ export default function PdfReader({ doc, active, ask, report }: EditorProps) {
           }}
         >
           <div style={{ height: layout.height, width: layout.width, position: "relative" }}>
-            {active &&
-              size.width > 0 &&
+            {size.width > 0 &&
               layout.pages
                 .slice(Math.max(first - 1, 0), Math.min(last + 2, first + 24))
                 .map((item) => (
@@ -561,6 +571,7 @@ export default function PdfReader({ doc, active, ask, report }: EditorProps) {
                     current={item.page === current}
                     languages={languages}
                     read={
+                      active &&
                       !paused &&
                       item.top + item.outerHeight > scroll &&
                       item.top < scroll + size.height

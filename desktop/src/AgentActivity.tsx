@@ -1,5 +1,7 @@
 import {
+  AlertCircle,
   ArrowLeft,
+  Ban,
   ChartColumn,
   ChevronRight,
   CircleCheck,
@@ -61,6 +63,12 @@ function JobRow({ job, wb }: { job: JobSummary; wb: Workbench }) {
         <span className="spinner" />
       ) : job.status === "waiting" ? (
         <Inbox size={16} />
+      ) : job.status === "completed" ? (
+        <CircleCheck size={16} className="job-ok" />
+      ) : job.status === "failed" || job.status === "error" ? (
+        <AlertCircle size={16} className="job-fail" />
+      ) : job.status === "cancelled" || job.status === "stopped" ? (
+        <Ban size={16} className="job-stop" />
       ) : (
         <Clock3 size={16} />
       )}
@@ -97,12 +105,12 @@ function Pending({ wb, jobs }: { wb: Workbench; jobs: JobSummary[] }) {
           onClick={() => wb.openChart({ id: item.id })}
         >
           <ChartColumn size={16} />
-          <span>
-            <strong>{item.title}</strong>
+          <div>
+            <div className="ellipsis">{item.title}</div>
             <small>
               {item.parent ? "Review chart update" : "Review chart"} · {item.sourceName}
             </small>
-          </span>
+          </div>
           <ChevronRight size={15} />
         </button>
       ))}
