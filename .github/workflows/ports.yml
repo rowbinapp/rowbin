@@ -7,6 +7,7 @@ on:
     paths:
       - .github/workflows/ports.yml
       - scripts/desktop/port-build.ts
+      - scripts/desktop/release.ts
       - scripts/desktop/verify-release.ts
       - crates/rowbin/Cargo.toml
       - crates/rowbin/src/analytics/**
@@ -55,9 +56,6 @@ jobs:
           key: ports-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'scripts/desktop/port-build.ts') }}-${{ github.sha }}
           restore-keys: |
             ports-${{ runner.os }}-
-      - name: Discard any cached installers
-        shell: bash
-        run: rm -rf target/release/bundle
       - run: bun scripts/desktop/port-build.ts
       - uses: actions/cache/save@v6
         if: ${{ !cancelled() && steps.cache.outputs.cache-hit != 'true' && hashFiles('target/release/.fingerprint/*/lib-*.json') != '' }}
@@ -71,11 +69,9 @@ jobs:
         name: Install and verify Debian package and AppImage
         run: |
           set -euo pipefail
-          version=$(jq -r .version package.json)
-          deb=(target/release/bundle/deb/*.deb)
-          image=(target/release/bundle/appimage/*.AppImage)
-          cp "${deb[0]}" "target/port-downloads/Rowbin-$version-linux-x64.deb"
-          cp "${image[0]}" "target/port-downloads/Rowbin-$version-linux-x64.AppImage"
+          deb=(target/port-downloads/*.deb)
+          image=(target/port-downloads/*.appimage)
+          chmod +x "${image[0]}"
           sudo dpkg -i "${deb[0]}"
           sudo dpkg -i "${deb[0]}"
           dbus-run-session -- xvfb-run -a bun scripts/desktop/verify-release.ts /usr/bin/rowbin
@@ -85,28 +81,48 @@ jobs:
           dbus-run-session -- xvfb-run -a bun scripts/desktop/verify-release.ts squashfs-root/usr/bin/rowbin
           "${image[0]}" --cli --version
       - if: runner.os == 'Windows'
-        name: Install and verify Windows setup and portable ZIP
+        name: Install and verify Windows MSI, setup EXE and portable ZIP
         shell: pwsh
         run: |
-          $version = (Get-Content package.json | ConvertFrom-Json).version
-          $setup = (Get-ChildItem target/release/bundle/nsis/*setup.exe)[0].FullName
-          Copy-Item $setup "target/port-downloads/Rowbin-$version-windows-x64-setup.exe"
+          function Invoke-Installer($file, $arguments) {
+            $proc = Start-Process -FilePath $file -ArgumentList $arguments -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { throw "$file $arguments failed with exit code $($proc.ExitCode)" }
+          }
+          function Test-Rowbin($folder) {
+            bun scripts/desktop/verify-release.ts "$folder/rowbin.exe"
+            if ($LASTEXITCODE) { throw "Verification failed in $folder" }
+          }
+          function Assert-Uninstalled($folder) {
+            if ((Test-Path "$folder/rowbin.exe") -or (Test-Path "$folder/rowbin-desktop.exe")) {
+              throw "Rowbin is still installed in $folder"
+            }
+          }
+
+          $msi = (Get-Item target/port-downloads/*.msi).FullName
+          $machine = Join-Path $env:ProgramFiles "Rowbin"
+          Assert-Uninstalled $machine
+          Invoke-Installer msiexec.exe "/i `"$msi`" /qn /norestart"
+          Test-Rowbin $machine
+          Invoke-Installer msiexec.exe "/i `"$msi`" /qn /norestart REINSTALL=ALL REINSTALLMODE=amus"
+          Test-Rowbin $machine
+          Invoke-Installer msiexec.exe "/x `"$msi`" /qn /norestart"
+          Assert-Uninstalled $machine
+
+          $setup = (Get-Item target/port-downloads/*-setup.exe).FullName
           $dest = Join-Path $env:RUNNER_TEMP "Installed Rowbin"
           foreach ($pass in 1,2) {
-            $proc = Start-Process -FilePath $setup -ArgumentList "/S /D=$dest" -Wait -PassThru
-            if ($proc.ExitCode -ne 0) { throw "Setup failed" }
+            Invoke-Installer $setup "/S /D=$dest"
+            Test-Rowbin $dest
           }
-          bun scripts/desktop/verify-release.ts "$dest/rowbin.exe"
-          if ($LASTEXITCODE) { throw "Installer verification failed" }
-          Start-Process -FilePath "$dest/uninstall.exe" -ArgumentList "/S" -Wait
-          if (Test-Path "$dest/rowbin.exe") { throw "Uninstall failed" }
+          Invoke-Installer "$dest/uninstall.exe" "/S"
+          Assert-Uninstalled $dest
           Expand-Archive target/port-downloads/*.zip -DestinationPath target/unpacked
-          bun scripts/desktop/verify-release.ts target/unpacked/rowbin.exe
+          Test-Rowbin target/unpacked
       - name: Checksum native downloads
         shell: bash
         working-directory: target/port-downloads
         run: |
-          sha256sum --binary Rowbin-* > "$RUNNER_OS.sha256"
+          sha256sum --binary rowbin-* > "$RUNNER_OS.sha256"
           sha256sum -c "$RUNNER_OS.sha256"
       - uses: actions/upload-artifact@v7
         with:

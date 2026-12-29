@@ -1,14 +1,23 @@
 // Prepare the x64 desktop bundles in a clean native runner.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
-import { versionFiles } from "./release";
+import { downloadNames, versionFiles, wixVersion } from "./release";
 
 const win = process.platform === "win32";
 if (process.arch !== "x64" || (!win && process.platform !== "linux"))
   throw Error("Use Linux or Windows x64");
 const version = versionFiles(".");
+const names = downloadNames(version);
 const suffix = win ? ".exe" : "";
 const platform = win ? "win" : "linux";
 const triple = win ? "x86_64-pc-windows-msvc" : "x86_64-unknown-linux-gnu";
@@ -133,6 +142,10 @@ const bin = `target/release/rowbin${suffix}`;
 mkdir("src-tauri/binaries");
 copyFileSync(bin, `src-tauri/binaries/rowbin-${triple}${suffix}`);
 run("bun", "scripts/desktop/notices.ts", join(runtime, "Notices.txt"), triple);
+// Use the targets from the platform config. Never pick up a previously cached installer.
+const bundle = resolve("target/release/bundle");
+rmSync(bundle, { recursive: true, force: true });
+const config = { bundle: { windows: { wix: { version: wixVersion(version) } } } };
 run(
   "bun",
   "x",
@@ -140,24 +153,26 @@ run(
   "tauri",
   "build",
   "--no-sign",
-  "--bundles",
-  win ? "nsis" : "deb,appimage",
+  ...(win ? ["--config", JSON.stringify(config)] : []),
 );
 mkdir(downloads);
+function stage(folder: string, extension: string, name: string) {
+  const dir = join(bundle, folder);
+  const files = readdirSync(dir).filter((file) => file.endsWith(extension));
+  if (files.length !== 1) throw Error(`Expected one ${extension} in ${dir}, found ${files.length}`);
+  copyFileSync(join(dir, files[0]), join(downloads, name));
+}
 if (win) {
+  stage("nsis", "-setup.exe", names.windows.setup);
+  stage("msi", ".msi", names.windows.msi);
   const portable = resolve("target/portable");
   rmSync(portable, { recursive: true, force: true });
   mkdir(portable);
   copyFileSync(bin, join(portable, "rowbin.exe"));
   copyFileSync("target/release/rowbin-desktop.exe", join(portable, "rowbin-desktop.exe"));
   cpSync(runtime, join(portable, "pdf-runtime"), { recursive: true });
-  run(
-    "tar",
-    "-a",
-    "-cf",
-    join(downloads, `Rowbin-${version}-windows-x64-portable.zip`),
-    "-C",
-    portable,
-    ".",
-  );
+  run("tar", "-a", "-cf", join(downloads, names.windows.portable), "-C", portable, ".");
+} else {
+  stage("deb", ".deb", names.linux.deb);
+  stage("appimage", ".AppImage", names.linux.appimage);
 }

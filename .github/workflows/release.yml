@@ -51,7 +51,7 @@ jobs:
           test ! -e /Applications/Rowbin.app && test ! -e /usr/local/bin/rowbin
           for attempt in 1 2; do
             echo "Installer pass $attempt"
-            sudo installer -pkg target/downloads/Rowbin-*-arm64.pkg -target /
+            sudo installer -pkg target/downloads/rowbin-*-arm64.pkg -target /
             codesign --verify --deep --strict /Applications/Rowbin.app
             test "$(readlink /usr/local/bin/rowbin)" = /Applications/Rowbin.app/Contents/MacOS/rowbin
             test -f /Applications/Rowbin.app/Contents/Frameworks/libpdfium.dylib
@@ -72,6 +72,30 @@ jobs:
 
   native:
     uses: ./.github/workflows/ports.yml
+
+  rehearse:
+    name: Verify all downloads without publishing
+    if: github.event_name == 'workflow_dispatch'
+    needs: [mac, native]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+          path: downloads
+      - run: bun scripts/desktop/release.ts checksums
+      - uses: actions/upload-artifact@v7
+        with:
+          name: checksums
+          path: downloads/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 5
 
   publish:
     name: Publish GitHub release

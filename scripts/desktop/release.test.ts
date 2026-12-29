@@ -2,7 +2,41 @@ import { expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkUpgrade, compatibility, labels, notes, releaseMeta, versionFiles } from "./release";
+import {
+  checkUpgrade,
+  compatibility,
+  downloadNames,
+  labels,
+  notes,
+  releaseMeta,
+  versionFiles,
+  wixVersion,
+} from "./release";
+
+test("release filenames use the exact version and lowercase names on every platform", () => {
+  for (const version of ["0.7.0", "0.8.0-rc.12"]) {
+    const names = downloadNames(version);
+    const prefix = `rowbin-${version}`;
+    expect(names.mac).toEqual({
+      dmg: `${prefix}-arm64.dmg`,
+      pkg: `${prefix}-arm64.pkg`,
+      portable: `${prefix}-arm64-portable.zip`,
+      source: `${prefix}-source.tar.gz`,
+    });
+    expect(names.windows).toEqual({
+      setup: `${prefix}-windows-x64-setup.exe`,
+      msi: `${prefix}-windows-x64.msi`,
+      portable: `${prefix}-windows-x64-portable.zip`,
+    });
+    expect(names.linux).toEqual({
+      appimage: `${prefix}-linux-x64.appimage`,
+      deb: `${prefix}-linux-x64.deb`,
+    });
+  }
+  expect(wixVersion("0.8.0-rc.12")).toBe("0.8.0.12");
+  expect(wixVersion("0.8.0")).toBe("0.8.0");
+  expect(() => downloadNames("0.8.0-rc.invalid")).toThrow();
+});
 
 test("release candidates compare with candidates and stable versions skip them", () => {
   const tags = ["v0.7.0", "v0.7.9", "v0.7.10", "v0.8.0-rc.1", "v0.8.0-rc.2", "tip"];

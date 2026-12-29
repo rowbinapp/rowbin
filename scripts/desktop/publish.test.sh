@@ -23,12 +23,12 @@ git tag "$TAG"
 mkdir downloads
 (
   cd downloads
-  for name in arm64.pkg arm64-portable.zip source.tar.gz linux-x64.{deb,AppImage} windows-x64-{setup.exe,portable.zip}; do
-    echo "$name" > "Rowbin-0.8.0-$name"
+  for name in arm64.{dmg,pkg} arm64-portable.zip source.tar.gz linux-x64.{deb,appimage} windows-x64.msi windows-x64-{setup.exe,portable.zip}; do
+    echo "$name" > "rowbin-0.8.0-$name"
   done
-  shasum -a 256 Rowbin-0.8.0-{arm64.pkg,arm64-portable.zip,source.tar.gz} > macOS.sha256
-  shasum -a 256 -b Rowbin-*-linux-* > Linux.sha256
-  shasum -a 256 -b Rowbin-*-windows-* > Windows.sha256
+  shasum -a 256 rowbin-0.8.0-{arm64.dmg,arm64.pkg,arm64-portable.zip,source.tar.gz} > macOS.sha256
+  shasum -a 256 -b rowbin-*-linux-* > Linux.sha256
+  shasum -a 256 -b rowbin-*-windows-* > Windows.sha256
 )
 cat > "$MOCK/gh" <<'STUB'
 #!/bin/bash
@@ -45,22 +45,32 @@ case "$2" in
       test -f "$MOCK/draft" || exit 1
       jq -n --arg body "<!-- rowbin-release $(git rev-parse HEAD) -->" '{isDraft:true,body:$body}'
     elif [[ "$5" == assets ]]; then
-      (cd downloads && shasum -a 256 Rowbin-* SHA256SUMS) | awk '{print "sha256:" $1 "\t" $2}'
+      cat "$MOCK/uploaded"
     else
       echo "Test release"
     fi ;;
   create) touch "$MOCK/draft";;
-  upload) test -f "$MOCK/allow" || exit 2;;
+  upload)
+    test -f "$MOCK/allow" || exit 2
+    shift 3
+    for file in "$@"; do
+      if [[ "$file" != --clobber ]]; then shasum -a 256 "$file"; fi
+    done | awk '{print "sha256:" $1 "\t" $2}' > "$MOCK/uploaded";;
   edit) touch "$MOCK/published";;
   *) exit 1;;
 esac
 STUB
 chmod +x "$MOCK/gh"
 export PATH="$MOCK:$PATH"
-echo broken > downloads/Rowbin-0.8.0-linux-x64.deb
-if bash scripts/desktop/publish.sh >"$MOCK/errors" 2>&1; then exit 1; fi
-test ! -f "$MOCK/draft"
-echo linux-x64.deb > downloads/Rowbin-0.8.0-linux-x64.deb
+for name in arm64.dmg linux-x64.deb windows-x64.msi windows-x64-setup.exe; do
+  file="downloads/rowbin-0.8.0-$name"
+  mv "$file" "$MOCK/original"
+  if bash scripts/desktop/publish.sh >"$MOCK/errors" 2>&1; then exit 1; fi
+  echo broken > "$file"
+  if bash scripts/desktop/publish.sh >"$MOCK/errors" 2>&1; then exit 1; fi
+  test ! -f "$MOCK/draft"
+  mv "$MOCK/original" "$file"
+done
 if bash scripts/desktop/publish.sh; then exit 1; fi
 test -f "$MOCK/draft"
 test ! -f "$MOCK/published"
@@ -70,5 +80,7 @@ bash scripts/desktop/publish.sh
 test "$(grep -c '^release edit ' "$MOCK/log")" = 1
 test "$(grep -c '^release create ' "$MOCK/log")" = 1
 grep -q -- '--generate-notes --notes-start-tag v0.7.0' "$MOCK/log"
-test "$(wc -l < downloads/SHA256SUMS)" -eq 7
+test "$(wc -l < downloads/SHA256SUMS)" -eq 9
+test "$(wc -l < "$MOCK/uploaded")" -eq 10
+(cd downloads && shasum -a 256 -c SHA256SUMS)
 echo "Checksum rejection, interrupted upload, draft recovery and publication retry passed."

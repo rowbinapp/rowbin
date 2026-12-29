@@ -13,19 +13,10 @@ fi
 bun scripts/desktop/release.ts meta "$TAG" > release-meta
 previous=$(sed -n 's/^previous=//p' release-meta)
 latest=$(sed -n 's/^latest=//p' release-meta)
-version=${TAG#v}
-mac=("Rowbin-$version-arm64.pkg" "Rowbin-$version-arm64-portable.zip" "Rowbin-$version-source.tar.gz")
-linux=("Rowbin-$version-linux-x64.AppImage" "Rowbin-$version-linux-x64.deb")
-windows=("Rowbin-$version-windows-x64-portable.zip" "Rowbin-$version-windows-x64-setup.exe")
-files=("${mac[@]}" "${linux[@]}" "${windows[@]}")
-(
-  cd downloads
-  # A missing, mismatched or stale package must fail before creating a draft.
-  shasum -a 256 "${mac[@]}" | cmp - macOS.sha256
-  shasum -a 256 -b "${linux[@]}" | LC_ALL=C sort | diff -u <(LC_ALL=C sort Linux.sha256) -
-  shasum -a 256 -b "${windows[@]}" | LC_ALL=C sort | diff -u <(LC_ALL=C sort Windows.sha256) -
-  shasum -a 256 "${files[@]}" > SHA256SUMS
-)
+# Only publish filenames verified against this version's platform manifests.
+bun scripts/desktop/release.ts checksums
+files=()
+while read -r _ file; do files+=("$file"); done < downloads/SHA256SUMS
 marker="<!-- rowbin-release $(git rev-parse HEAD) -->"
 if draft=$(gh release view "$TAG" --json isDraft,body); then
   # Only resume an unfinished draft made by this workflow for this exact revision.

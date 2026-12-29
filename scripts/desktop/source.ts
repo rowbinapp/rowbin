@@ -6,18 +6,17 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { downloadNames, versionFiles } from "./release";
 
 const project = resolve(import.meta.dir, "../..");
-const version = JSON.parse(
-  readFileSync(join(project, "src-tauri/tauri.conf.json"), "utf8"),
-).version;
-const name = `Rowbin-${version}-source`;
-const output = join(project, "release", `${name}.tar.gz`);
+const { source } = downloadNames(versionFiles(project)).mac;
+const name = source.slice(0, -".tar.gz".length);
+const output = join(project, "release", source);
 mkdirSync(dirname(output), { recursive: true });
 mkdirSync(join(project, "target"), { recursive: true });
 const temp = mkdtempSync(join(project, "target", "source-"));
@@ -114,7 +113,7 @@ try {
       "--gname",
       "wheel",
       "-czf",
-      output,
+      join(temp, source),
       "-C",
       temp,
       name,
@@ -124,9 +123,11 @@ try {
     },
   );
   writeFileSync(
-    `${output}.sha256`,
-    execFileSync("shasum", ["-a", "256", `${name}.tar.gz`], { cwd: dirname(output) }),
+    join(temp, `${source}.sha256`),
+    execFileSync("shasum", ["-a", "256", source], { cwd: temp }),
   );
+  renameSync(join(temp, source), output);
+  renameSync(join(temp, `${source}.sha256`), `${output}.sha256`);
   console.log(`Desktop source archive written to ${output}`);
 } finally {
   rmSync(temp, { recursive: true, force: true });
