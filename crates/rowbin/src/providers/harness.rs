@@ -400,12 +400,19 @@ pub async fn login(profile: &Value) -> Result<()> {
             ),
         "Unexpected sign-in destination"
     );
+    #[cfg(windows)]
+    crate::windows::open_browser(url.as_str())?;
+    #[cfg(unix)]
     ensure!(
-        tokio::process::Command::new("/usr/bin/open")
-            .arg(url.as_str())
-            .status()
-            .await?
-            .success(),
+        tokio::process::Command::new(if cfg!(target_os = "macos") {
+            "/usr/bin/open"
+        } else {
+            "/usr/bin/xdg-open"
+        })
+        .arg(url.as_str())
+        .status()
+        .await?
+        .success(),
         "Unable to open the browser"
     );
     // The official client owns the callback server and credentials.

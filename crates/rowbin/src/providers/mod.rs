@@ -1,4 +1,4 @@
-//! Provider credentials stay in their owner's CLI, or the user's macOS Keychain.
+//! Provider credentials stay in their owner's CLI, or the user's system credential store.
 mod catalog;
 mod harness;
 mod http;
@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 use std::{
     env,
     ffi::OsString,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -26,7 +25,7 @@ const AGENTS: [(&str, &str, &str); 3] = [
 ];
 fn directories() -> Vec<PathBuf> {
     let mut list = vec![];
-    if let Some(home) = env::var_os("HOME") {
+    if let Some(home) = env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }) {
         for dir in [".local/bin", ".bun/bin", ".opencode/bin", ".cargo/bin"] {
             list.push(Path::new(&home).join(dir));
         }
@@ -37,6 +36,7 @@ fn directories() -> Vec<PathBuf> {
             list.extend(paths.into_iter().rev());
         }
     }
+    #[cfg(unix)]
     list.extend(
         [
             "/opt/homebrew/bin",
@@ -54,16 +54,28 @@ fn directories() -> Vec<PathBuf> {
     list
 }
 pub fn executable(path: &Path) -> bool {
-    path.is_absolute()
-        && path.is_file()
-        && path
-            .metadata()
-            .is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+    #[cfg(windows)]
+    {
+        path.is_absolute()
+            && path.is_file()
+            && path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        path.is_absolute()
+            && path.is_file()
+            && path
+                .metadata()
+                .is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+    }
 }
 pub(crate) fn find(name: &str) -> Option<PathBuf> {
     directories()
         .into_iter()
-        .map(|dir| dir.join(name))
+        .map(|dir| dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
         .find(|p| executable(p))
 }
 /// Provider harnesses run in a clean scratch directory. Do not forward arbitrary
@@ -78,6 +90,12 @@ pub fn command(exe: &Path) -> Command {
         .kill_on_drop(true);
     for key in [
         "HOME",
+        "USERPROFILE",
+        "LOCALAPPDATA",
+        "APPDATA",
+        "SystemRoot",
+        "TEMP",
+        "TMP",
         "LANG",
         "USER",
         "LOGNAME",
@@ -326,23 +344,30 @@ pub async fn manage(db: &Store, op: &str, p: &Value) -> Result<Value> {
                         .await
                         .context("Sign-in timed out")??;
                 } else {
-                    // Never pipe passwords or browser codes through the renderer.
-                    let script = r#"on run argv
+                    #[cfg(not(target_os = "macos"))]
+                    bail!(
+                        "Run the displayed sign-in command in a terminal, then check the connection again."
+                    );
+                    #[cfg(target_os = "macos")]
+                    {
+                        // Never pipe passwords or browser codes through the renderer.
+                        let script = r#"on run argv
 set loginCommand to "cd / && " & quoted form of (item 1 of argv) & " auth login"
 tell application "Terminal"
 activate
 do script loginCommand
 end tell
 end run"#;
-                    let result = Command::new("/usr/bin/osascript")
-                        .args(["-e", script, "--"])
-                        .arg(exe)
-                        .output()
-                        .await?;
-                    ensure!(
-                        result.status.success(),
-                        "Could not open Terminal. Run the displayed sign-in command and check again."
-                    );
+                        let result = Command::new("/usr/bin/osascript")
+                            .args(["-e", script, "--"])
+                            .arg(exe)
+                            .output()
+                            .await?;
+                        ensure!(
+                            result.status.success(),
+                            "Could not open Terminal. Run the displayed sign-in command and check again."
+                        );
+                    }
                 }
             }
             // A browser or terminal launch can outlive another settings update.

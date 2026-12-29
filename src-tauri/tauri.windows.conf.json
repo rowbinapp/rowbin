@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "resources": { "../target/pdf-runtime/": "pdf-runtime/" },
+    "windows": { "nsis": { "installMode": "currentUser" } }
+  }
+}

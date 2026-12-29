@@ -12,11 +12,28 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 
 const cli = resolve(process.argv[2] || "release/rowbin");
-const home = mkdtempSync(join(realpathSync("/tmp"), "rowbin-release-"));
-const env = { HOME: home, ROWBIN_HOME: home, PATH: "/usr/bin:/bin", LANG: "en_US.UTF-8" };
+const windows = process.platform === "win32";
+const temp = mkdtempSync(join(realpathSync(windows ? tmpdir() : "/tmp"), "rowbin-release-"));
+const home = windows ? join(temp, "workspace") : temp;
+const env = {
+  HOME: home,
+  ROWBIN_HOME: home,
+  PATH: windows ? join(process.env.SystemRoot ?? "C:\\Windows", "System32") : "/usr/bin:/bin",
+  ...(windows
+    ? {
+        SystemRoot: process.env.SystemRoot,
+        TEMP: temp,
+        TMP: temp,
+        LOCALAPPDATA: temp,
+        USERPROFILE: temp,
+      }
+    : {}),
+  LANG: "en_US.UTF-8",
+};
 const service = spawn(cli, ["service"], { env, stdio: ["ignore", "ignore", "inherit"] });
 const run = (...args: string[]) =>
   JSON.parse(
@@ -38,6 +55,43 @@ try {
     instructions: "Verify the monthly totals.",
     enabled: true,
   };
+  const hello = {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: {
+      protocolVersion: "2025-11-25",
+      capabilities: {},
+      clientInfo: { name: "release", version: "1" },
+    },
+  };
+  const ready = { jsonrpc: "2.0", method: "notifications/initialized" };
+  const handshake = execFileSync(cli, ["mcp", "serve", "--root", home], {
+    env,
+    encoding: "utf8",
+    timeout: 15000,
+    input: `${[hello, ready].map((value) => JSON.stringify(value)).join("\n")}\n`,
+  });
+  assert.equal(
+    JSON.parse(handshake.split("\n")[0]).result.serverInfo.version,
+    run("health").version,
+  );
+  if (process.platform !== "darwin") {
+    const gui = spawn(join(dirname(cli), windows ? "rowbin-desktop.exe" : "rowbin-desktop"), [], {
+      env: { ...process.env, ROWBIN_HOME: home },
+      stdio: "inherit",
+    });
+    try {
+      await Bun.sleep(5000);
+      assert.equal(gui.exitCode, null, "Desktop exited on launch");
+    } finally {
+      if (gui.exitCode === null && gui.signalCode === null)
+        await new Promise<void>((done) => {
+          gui.once("close", () => done());
+          gui.kill();
+        });
+    }
+  }
   const config = join(home, "templates.json");
   writeFileSync(config, JSON.stringify([template]));
   run("configure", "templates", "--from", config);
@@ -149,10 +203,11 @@ try {
   );
   run("export", src, "--format", "searchable-pdf", "--to", dest);
   assert.match(run("inspect", dest, "--range", "2").sections[0].text, /Москва/);
-  execFileSync("xcrun", ["swift", "scripts/desktop/verify-pdf.swift", src, dest], {
-    stdio: "inherit",
-    timeout: 90000,
-  });
+  if (process.platform === "darwin")
+    execFileSync("xcrun", ["swift", "scripts/desktop/verify-pdf.swift", src, dest], {
+      stdio: "inherit",
+      timeout: 90000,
+    });
   console.log("Offline provider catalog, OCR, PDF SQL and searchable export passed.");
 
   const fixtures = join(home, "Invoices");
@@ -242,5 +297,5 @@ try {
       service.once("close", () => done());
       service.kill("SIGTERM");
     });
-  rmSync(home, { recursive: true, force: true });
+  rmSync(temp, { recursive: true, force: true });
 }

@@ -15,3 +15,6 @@ tauri-plugin-dialog = "2"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+
+[target.'cfg(not(target_os="macos"))'.dependencies]
+tauri-plugin-single-instance = "2"

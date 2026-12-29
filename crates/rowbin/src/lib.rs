@@ -17,3 +17,5 @@ mod sharing;
 pub mod store;
 mod templates;
 mod versions;
+#[cfg(windows)]
+mod windows;

@@ -1,3 +1,4 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod menu;
 use serde_json::Value;
 use std::{path::PathBuf, sync::Mutex};
@@ -23,19 +24,51 @@ fn copy_text(text: String) -> Result<(), String> {
 async fn workspace(request: Value) -> Result<Value, String> {
     let bin = std::env::current_exe()
         .map_err(|e| e.to_string())?
-        .with_file_name("rowbin");
+        .with_file_name(format!("rowbin{}", std::env::consts::EXE_SUFFIX));
     rowbin_transport::request(&bin, request)
         .await
         .map_err(|e| format!("{e:#}"))
 }
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--cli")) {
+        use std::os::unix::process::CommandExt;
+        let cli = std::env::current_exe().unwrap().with_file_name("rowbin");
+        let error = std::process::Command::new(cli)
+            .args(std::env::args_os().skip(2))
+            .exec();
+        eprintln!("Cannot launch the bundled CLI: {error}");
+        std::process::exit(1);
+    }
     let paths = std::env::args_os()
         .skip(1)
         .filter_map(|arg| arg.into_string().ok())
         .filter(|arg| arg.starts_with("rowbin://") || PathBuf::from(arg).is_file())
         .collect();
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+        let pending = app.state::<OpenFiles>();
+        pending
+            .0
+            .lock()
+            .unwrap()
+            .extend(argv.into_iter().skip(1).filter_map(|arg| {
+                if arg.starts_with("rowbin://") {
+                    return Some(arg);
+                }
+                let path = PathBuf::from(&cwd).join(arg);
+                path.is_file().then(|| path.to_string_lossy().into_owned())
+            }));
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        let _ = app.emit("rowbin-open", ());
+    }));
+    let app = builder
         .menu(menu::build)
         .on_menu_event(|app, event| {
             let _ = app.emit("rowbin-menu", event.id().as_ref());

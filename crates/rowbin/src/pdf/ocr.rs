@@ -24,7 +24,13 @@ pub fn mask(image: &mut GrayImage, words: &[Word]) {
 }
 fn tesseract(image: &GrayImage, languages: &str, mode: &str) -> Result<String> {
     let root = assets()?;
-    let mut cmd = Command::new(root.join("MacOS/tesseract"));
+    let mut cmd = Command::new(root.join(if cfg!(windows) {
+        "bin/tesseract.exe"
+    } else if cfg!(target_os = "linux") {
+        "bin/tesseract"
+    } else {
+        "MacOS/tesseract"
+    }));
     cmd.args(["stdin", "stdout", "--tessdata-dir"])
         .arg(root.join("Resources/tessdata"))
         .args(["--dpi", "240", "--psm", mode, "-l", languages]);

@@ -91,9 +91,13 @@ pub async fn command(job: &Job, request: &Value) -> Result<Value> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    #[cfg(unix)]
     cmd.process_group(0);
     let mut child = cmd.spawn()?;
+    #[cfg(unix)]
     let mut group = RunningGroup(child.id());
+    #[cfg(windows)]
+    let _job = crate::windows::job(child.id().context("Missing child process ID")?)?;
     let stdout = child.stdout.take().context("No command output stream")?;
     let stderr = child.stderr.take().context("No command error stream")?;
     let ((output, out_limit), (errors, err_limit), status) =
@@ -106,7 +110,10 @@ pub async fn command(job: &Job, request: &Value) -> Result<Value> {
         })
         .await
         .context("Command timed out")??;
-    group.0 = None;
+    #[cfg(unix)]
+    {
+        group.0 = None;
+    }
     Ok(
         json!({"success":status.success(),"exitCode":status.code(),"stdout":String::from_utf8_lossy(&output),
         "stderr":String::from_utf8_lossy(&errors),"truncated":out_limit||err_limit}),
@@ -133,7 +140,9 @@ async fn capture<R: AsyncRead + Unpin>(
     }
     Ok((bytes, truncated))
 }
+#[cfg(unix)]
 struct RunningGroup(Option<u32>);
+#[cfg(unix)]
 impl Drop for RunningGroup {
     fn drop(&mut self) {
         if let Some(pid) = self.0

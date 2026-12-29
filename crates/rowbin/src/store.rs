@@ -10,7 +10,6 @@ use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{Read, Write},
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
     time::{SystemTime, UNIX_EPOCH},
@@ -67,7 +66,13 @@ pub fn request_path(p: &Value) -> Result<PathBuf> {
     }
     Ok(path)
 }
+#[cfg(windows)]
 pub(crate) fn open_regular(path: &Path) -> Result<fs::File> {
+    crate::windows::open(path, false)
+}
+#[cfg(unix)]
+pub(crate) fn open_regular(path: &Path) -> Result<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
     ensure!(path.symlink_metadata()?.is_file(), "Choose a regular file");
     #[cfg(target_os = "macos")]
     let follow_policy = libc::O_NOFOLLOW_ANY;
@@ -985,14 +990,22 @@ impl Store {
                 [&src],
             )?;
             ensure!(disk_revision(&path)? == s.base, "File changed");
-            let result = std::process::Command::new("/usr/bin/trash")
-                .arg(&path)
-                .output()
-                .context("macOS Trash is unavailable")?;
-            ensure!(
-                result.status.success() && !path.try_exists()?,
-                "Could not move file to Trash"
-            );
+            #[cfg(not(target_os = "macos"))]
+            {
+                trash::delete(&path)?;
+                ensure!(!path.try_exists()?, "Could not move file to Trash");
+            }
+            #[cfg(target_os = "macos")]
+            {
+                let result = std::process::Command::new("/usr/bin/trash")
+                    .arg(&path)
+                    .output()
+                    .context("macOS Trash is unavailable")?;
+                ensure!(
+                    result.status.success() && !path.try_exists()?,
+                    "Could not move file to Trash"
+                );
+            }
             tx.commit()?;
             return Ok(json!({"trashed":path}));
         }

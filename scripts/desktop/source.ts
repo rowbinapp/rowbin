@@ -32,6 +32,7 @@ try {
   for (const path of [
     ".github/release.yml",
     ".github/pull_request_template.md",
+    ".github/workflows/ports.yml",
     ".github/workflows/release.yml",
     ".github/workflows/release-labels.yml",
     ".github/workflows/pull-request.yml",
@@ -64,6 +65,8 @@ try {
     "src-tauri/Cargo.toml",
     "src-tauri/build.rs",
     "src-tauri/tauri.conf.json",
+    "src-tauri/tauri.windows.conf.json",
+    "src-tauri/tauri.linux.conf.json",
     ...["Cedar.txt", "Harbor.md", "Linden.txt", "Willow.md", "Teams.csv"].map((name) =>
       join("desktop/examples/Invoices", name),
     ),
@@ -90,7 +93,10 @@ try {
       recursive: true,
       withFileTypes: true,
     })) {
-      if (item.isFile() && /\.(?:ts|tsx|css|rs|json|swift|sh|sha256|png|icns|pdf)$/.test(item.name))
+      if (
+        item.isFile() &&
+        /\.(?:ts|tsx|css|rs|json|swift|sh|sha256|png|icns|ico|pdf)$/.test(item.name)
+      )
         copy(join(item.parentPath, item.name).slice(project.length + 1));
     }
   }
