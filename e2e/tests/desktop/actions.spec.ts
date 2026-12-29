@@ -174,9 +174,24 @@ test("a provider-free project handoff uses a saved view and reviews the MCP sugg
   );
   await page.locator(".project-line").getByText(p.name).click();
   await page.getByLabel("Project pages").getByText("Register").click();
-  await page.getByLabel("Register view").selectOption("notes");
-  await page.keyboard.press("Meta+j");
+  const chooser = page.getByLabel("Register view");
+  await expect(chooser).toBeVisible();
+  // A slow project reload must not make Actions capture the previous view.
+  const request = desktop.rpc;
+  const pending = Promise.withResolvers<void>();
+  desktop.rpc = async <T>(message: Record<string, unknown>) => {
+    if (message.op === "project" && message.action === "get") await pending.promise;
+    return request<T>(message);
+  };
   const task = page.getByRole("dialog");
+  try {
+    await chooser.selectOption("notes");
+    await page.keyboard.press("Meta+j");
+    await expect(task).toBeVisible();
+  } finally {
+    desktop.rpc = request;
+    pending.resolve();
+  }
   await expect(task).toContainText("Notes");
   await task.getByRole("button", { name: "Create view", exact: true }).click();
   await task.getByLabel("Task instructions").fill("Group these notes by file type.");
