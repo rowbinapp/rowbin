@@ -163,7 +163,14 @@ pub(super) fn assets() -> Result<PathBuf> {
 }
 #[cfg(target_os = "macos")]
 pub(super) fn assets() -> Result<PathBuf> {
-    let exe = std::env::current_exe()?;
+    assets_for(&std::env::current_exe()?)
+}
+
+#[cfg(target_os = "macos")]
+fn assets_for(exe: &std::path::Path) -> Result<PathBuf> {
+    // macOS may report the installer's /usr/local/bin/rowbin symlink.
+    // Resolve it before locating the frameworks in Rowbin.app.
+    let exe = exe.canonicalize()?;
     let dir = exe.parent().context("Missing application directory")?;
     let mut candidates = vec![dir.join("Rowbin.app/Contents")];
     if let Some(parent) = dir.parent() {
@@ -415,4 +422,22 @@ fn recognize(page: &PdfPage, languages: &str, force: bool) -> Result<Page> {
         confidence,
         map,
     })
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn installed_cli_finds_pdf_runtime_through_symlink() -> Result<()> {
+    use std::{fs, os::unix::fs::symlink};
+    let root = tempfile::tempdir()?;
+    let contents = root.path().join("Applications/Rowbin.app/Contents");
+    let bin = root.path().join("usr/local/bin");
+    fs::create_dir_all(&bin)?;
+    fs::create_dir_all(contents.join("MacOS"))?;
+    fs::create_dir_all(contents.join("Frameworks"))?;
+    let cli = contents.join("MacOS/rowbin");
+    fs::write(&cli, [])?;
+    fs::write(contents.join("Frameworks/libpdfium.dylib"), [])?;
+    symlink(cli, bin.join("rowbin"))?;
+    assert_eq!(assets_for(&bin.join("rowbin"))?, contents.canonicalize()?);
+    Ok(())
 }
