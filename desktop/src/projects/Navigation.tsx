@@ -11,6 +11,7 @@ import {
   Layers3,
   LockKeyhole,
   Plus,
+  ReceiptText,
   Search,
   SlidersHorizontal,
   Table2,
@@ -55,6 +56,10 @@ const pages = [
   ["review", "Review", InboxIcon],
 ] as const;
 
+export function projectPages(wb: Workbench) {
+  return pages.filter(([page]) => page !== "register" || wb.features.register);
+}
+
 export function ProjectNavigation({ wb }: { wb: Workbench }) {
   const hub = wb.projects;
   const [collapsed, fold] = useState(false);
@@ -88,14 +93,16 @@ export function ProjectNavigation({ wb }: { wb: Workbench }) {
         <Search size={16} />
         Search<kbd>{shortcut("K")}</kbd>
       </button>
-      <button
-        type="button"
-        className="explorer-line"
-        onClick={() => wb.openChart({ library: true })}
-      >
-        <ChartColumn size={16} />
-        Charts
-      </button>
+      {wb.features.charts && (
+        <button
+          type="button"
+          className="explorer-line"
+          onClick={() => wb.openChart({ library: true })}
+        >
+          <ChartColumn size={16} />
+          Charts
+        </button>
+      )}
       {line("inbox", "Review inbox", InboxIcon, hub.inbox, hub.count + wb.reviewCount)}
       <div className="rb-row side-heading">
         <button
@@ -133,7 +140,7 @@ export function ProjectNavigation({ wb }: { wb: Workbench }) {
               </button>
               {item.id === current?.id && (
                 <div className="project-children">
-                  {pages.map(([page, name, Icon]) => {
+                  {projectPages(wb).map(([page, name, Icon]) => {
                     const selected =
                       active && hub.page === page && (page !== "register" || hub.view === "all");
                     return (
@@ -152,17 +159,18 @@ export function ProjectNavigation({ wb }: { wb: Workbench }) {
                       </button>
                     );
                   })}
-                  {current.layout.views.map((view) => (
-                    <button
-                      type="button"
-                      key={view.id}
-                      className={`explorer-line ${active && hub.page === "register" && hub.view === view.id ? "selected" : ""}`}
-                      onClick={() => hub.go(item.id, "register", view.id)}
-                    >
-                      <SlidersHorizontal size={14} />
-                      <span className="ellipsis">{view.name}</span>
-                    </button>
-                  ))}
+                  {wb.features.register &&
+                    current.layout.views.map((view) => (
+                      <button
+                        type="button"
+                        key={view.id}
+                        className={`explorer-line ${active && hub.page === "register" && hub.view === view.id ? "selected" : ""}`}
+                        onClick={() => hub.go(item.id, "register", view.id)}
+                      >
+                        <SlidersHorizontal size={14} />
+                        <span className="ellipsis">{view.name}</span>
+                      </button>
+                    ))}
                 </div>
               )}
             </div>
@@ -194,7 +202,16 @@ export function ProjectHome({ wb }: { wb: Workbench }) {
           Projects
         </h2>
         <div className="spacer" />
-        {!!hub.list.length && (
+        {wb.features.invoices && wb.workspace.format !== "invoices" && (
+          <button
+            type="button"
+            className="link rb-row"
+            onClick={() => hub.open({ type: "create", starter: "invoices" })}
+          >
+            <ReceiptText size={14} /> New invoice register
+          </button>
+        )}
+        {!!hub.list.length && wb.workspace.format !== "coordination" && (
           <button type="button" className="link rb-row" onClick={start}>
             <Plus size={13} />
             New project
@@ -229,7 +246,9 @@ export function ProjectHome({ wb }: { wb: Workbench }) {
           <span>
             <strong>Turn a folder into a project</strong>
             <span className="muted">
-              Search documents, build a table and check every value against its source.
+              {wb.features.register
+                ? "Search documents, build a table and check every value against its source."
+                : "Search across documents and scanned pages, then jump to the original passage."}
             </span>
             <span className="local-caption">
               <LockKeyhole size={12} />

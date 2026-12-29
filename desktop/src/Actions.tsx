@@ -13,6 +13,7 @@ import { TemplatePicker } from "./TemplatePicker";
 import { contextFor, fieldNames, starters } from "./templates";
 import { IconButton, Modal } from "./ui";
 import type { Workbench } from "./workbench";
+import { showsAction } from "./workspaceFeatures";
 import "./actions.css";
 
 type Item = ReturnType<typeof choices>[number];
@@ -460,15 +461,17 @@ function Task({
 
 export default function Actions({ wb, request }: { wb: Workbench; request: ActionRequest }) {
   const [intent, select] = useState(request.intent);
-  const items = choices(request);
+  const items = choices(request).filter(({ id }) =>
+    showsAction(wb.features, id, !!request.project),
+  );
   const active = items.find((i) => i.id === intent);
   useEffect(() => {
-    if (intent === "chart" && wb.actions === request) {
+    if (intent === "chart" && wb.features.charts && wb.actions === request) {
       wb.dismissActions();
       wb.openChart({ context: request });
     }
-  }, [intent, wb, request]);
-  if (intent === "chart") return null;
+  }, [intent, wb, request, wb.features.charts]);
+  if (intent === "chart" && wb.features.charts) return null;
   function pick(next: Intent) {
     if (next === "ocr") {
       wb.dismissActions();

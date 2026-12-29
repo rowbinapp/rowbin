@@ -5,9 +5,21 @@ on an Apple Silicon Mac running macOS 14 or later. For the portable build, keep
 `rowbin` beside the application. The local build is ad hoc signed and the installer
 is unsigned.
 
+## Choose your workspace
+
+On Home, choose a work format, review the suggested tools and select
+**Continue**. Connect agents on the second screen or choose **Skip for now**.
+**Skip setup** on the first screen keeps every tool visible and skips agent setup.
+Change your choices later in **Settings → Features**.
+
+Try **Documents** for searching files and scans. For supplier invoices, choose
+**Invoices & bookkeeping**, then **New invoice register**. Select a folder and
+choose **Create project**. Fill in values by hand or use **Extract fields** with
+a provider to preview values for review.
+
 ## Check a report offline
 
-1. Choose **Continue offline** and open `Examples/Sales.csv`.
+1. With **Charts** visible, open `Examples/Sales.csv`.
 2. Press **⌘J** and choose **Create chart**. Use **Quarter** as the category,
    **Revenue** as the value and **Sum** for aggregation. Choose **Show calculation**
    for Q1. The three months add up to 62,750. Click February to open B3.
@@ -24,7 +36,12 @@ rows to a new file. Large CSV and TSV files open in the same read-only viewer.
 
 ## Use an agent
 
-Choose **MCP access** to share a folder with a client. Review the folder and permissions.
+During setup or in **MCP access → Share folder**, select the agents you use.
+Choose a dedicated folder, then select **Review access → Connect and verify**.
+Follow the instructions for each client. By default agents can read files and
+drafts in that folder and propose changes. Edits need your approval.
+When creating a project, check a connection to share its register and page.
+Revoke individual connections in **Settings → MCP access**.
 Open a file, select the relevant text or cells, then choose **⌘J → Ask → MCP client**.
 Check the task before pasting it into your client. The selection describes the task.
 The connection determines which files the client can read.

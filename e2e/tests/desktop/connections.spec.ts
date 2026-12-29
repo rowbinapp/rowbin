@@ -7,6 +7,7 @@ test("MCP-first setup keeps standalone history readable without a chat composer"
 }, info) => {
   const model = await localModel(() => ({ answer: "Archived response" }));
   try {
+    await page.getByRole("button", { name: "Connection setup" }).click();
     await expect(page.locator(".connect-start > button").first()).toContainText(
       "Connect MCP client",
     );
@@ -58,18 +59,25 @@ test("set up, verify, customize and revoke a shared folder", async ({ page, desk
   await page.getByRole("button", { name: /Connect MCP client/ }).click();
   const panel = page.getByRole("dialog");
   await panel.getByRole("button", { name: "Share folder" }).click();
-  await expect(panel.getByRole("combobox", { name: "Client", exact: true })).toHaveValue("codex");
+  await expect(panel.getByRole("button", { name: "Refresh detection" })).toBeEnabled();
   await page.screenshot({ path: info.outputPath("mcp-access.png") });
-  await panel.getByRole("combobox", { name: "Client", exact: true }).selectOption("custom");
+  if (!(await panel.getByRole("checkbox", { name: "Other MCP client" }).isVisible()))
+    await panel.getByText("Other agents", { exact: true }).click();
+  await panel.getByRole("checkbox", { name: "Other MCP client" }).check();
   await panel.getByRole("button", { name: "Choose folder" }).click();
+  await expect(panel.getByText(desktop.home, { exact: true })).toBeVisible();
+  await panel.getByText(/Advanced permissions/).click();
   await panel.getByRole("combobox", { name: "Edit and keep versions" }).selectOption("allow");
   await expectDesktopAccessibility(page);
   await panel.getByRole("button", { name: "Review access" }).click();
   await expect(panel).toContainText(desktop.home);
-  await panel.getByRole("button", { name: "Create connection" }).click();
+  await panel.getByRole("button", { name: "Connect and verify" }).click();
   await expect(panel).toContainText("tools verified");
-  await panel.getByText("Manual setup").click();
-  await expect(panel.locator("pre")).toContainText("--share");
+  await panel.getByRole("button", { name: "Done" }).click();
+  await panel.locator("summary").filter({ hasText: "Manual setup" }).click();
+  await expect(
+    panel.getByRole("textbox", { name: "Configuration for Other MCP client" }),
+  ).toHaveValue(/--share/);
   await panel.getByRole("button", { name: "Permissions" }).click();
   await expect(panel.getByRole("combobox", { name: "Edit and keep versions" })).toHaveValue(
     "allow",
@@ -85,6 +93,7 @@ test("connection checks and inference tests are separate actions", async ({ desk
   try {
     desktop.run("providers", "set", "demo", "--url", model.url, "--model", "test-model");
     await page.reload();
+    await page.getByRole("button", { name: "Connection setup" }).click();
     await page.getByRole("button", { name: /Connect AI/ }).click();
     const provider = page.getByRole("dialog").locator(".provider").filter({ hasText: "demo" });
     await provider.getByRole("button", { name: "Check connection" }).click();

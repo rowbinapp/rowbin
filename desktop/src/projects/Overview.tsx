@@ -175,11 +175,13 @@ function Reference({ hub, project, block }: { block: Block } & Context) {
 function Picker({
   project,
   mode,
+  register,
   choose,
   close,
 }: {
   project: Project;
   mode: Menu;
+  register: boolean;
   choose: (row: RecordRow, record: boolean) => void;
   close: () => void;
 }) {
@@ -201,7 +203,7 @@ function Picker({
         <input
           ref={input}
           aria-label="Find a reference"
-          placeholder="Find a document or record"
+          placeholder={register ? "Find a document or record" : "Find a document"}
           value={filter}
           onChange={(e) => find(e.target.value)}
           onKeyDown={(e) => {
@@ -217,7 +219,7 @@ function Picker({
               <FileIcon kind={row.kind} />
               <span className="ellipsis">{row.name}</span>
             </button>
-            {mode === "mention" && (
+            {register && mode === "mention" && (
               <button
                 type="button"
                 title={`Mention record ${row.name}`}
@@ -422,12 +424,18 @@ export function Overview({ hub, project }: Context) {
     return (
       <div className="block-popover" ref={menuRef}>
         {menu.mode === "type" ? (
-          choices.map(([type, label, Icon]) => (
-            <button type="button" key={type} onClick={() => choose(type)}>
-              <Icon size={15} />
-              {label}
-            </button>
-          ))
+          choices
+            .filter(([type]) => {
+              if (type === "chart" || type === "savedChart") return hub.wb.features.charts;
+              if (type === "view" || type === "record") return hub.wb.features.register;
+              return true;
+            })
+            .map(([type, label, Icon]) => (
+              <button type="button" key={type} onClick={() => choose(type)}>
+                <Icon size={15} />
+                {label}
+              </button>
+            ))
         ) : menu.mode === "more" ? (
           <>
             <button type="button" disabled={!i} onClick={() => move(menu.id, i - 1)}>
@@ -458,6 +466,7 @@ export function Overview({ hub, project }: Context) {
           <Picker
             project={project}
             mode={menu.mode}
+            register={hub.wb.features.register}
             choose={mention}
             close={() => show(undefined)}
           />
@@ -550,8 +559,9 @@ export function Overview({ hub, project }: Context) {
               <>
                 <div className="rb-row embed-controls">
                   {block.type === "view" ? <Table2 size={15} /> : <ChartColumn size={15} />}
-                  {selectView}
-                  {block.type === "chart" && (
+                  {(block.type === "chart" ? hub.wb.features.charts : hub.wb.features.register) &&
+                    selectView}
+                  {block.type === "chart" && hub.wb.features.charts && (
                     <>
                       <select
                         aria-label="Chart group"

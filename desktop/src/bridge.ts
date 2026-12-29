@@ -4,6 +4,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type { Template } from "./templates";
+import type { WorkspaceFeatures } from "./workspaceFeatures";
 
 export type Kind = "pdf" | "csv" | "parquet" | "xlsx" | "docx" | "md" | "txt";
 export type Protocol = "chat" | "responses" | "gemini" | "anthropic";
@@ -58,6 +59,7 @@ export type Integration = {
   keySet?: boolean;
 };
 export type Settings = {
+  workspaceFeatures: WorkspaceFeatures | { onboarded: false } | null;
   providers: Provider[];
   defaultProvider?: string;
   commands: Integration[] | null;
@@ -128,8 +130,7 @@ export interface Proposal {
   status: string;
   preview: EditPreview[];
 }
-export const clientName = (client: string) =>
-  client === "codex" ? "Codex" : client === "claude" ? "Claude Code" : "Other MCP client";
+export { clientName } from "./agentClients";
 export interface McpCall {
   seq: number;
   job?: string;

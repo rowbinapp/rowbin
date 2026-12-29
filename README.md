@@ -75,10 +75,25 @@ bun run build
 open release/Rowbin.app
 ```
 
-Choose **Continue offline**. You can try the examples without a model account.
 The build puts the app, CLI, sample files, DMG and PKG in `release/`.
 
+### Set up your workspace
+
+1. On your first visit to **Home**, choose the work you do most. **Documents**
+   focuses on search and review. **Invoices & bookkeeping** adds an invoice
+   register starter, spreadsheet creation and charts. Adjust the suggested
+   tools and click **Continue**.
+2. [Connect your AI agents](#mcp-server) or choose **Skip for now** to work
+   offline. To skip both steps and show every tool, choose **Skip setup** on
+   the first screen.
+
+Change your choices later in **Home → Customize workspace** or
+**Settings → Features**. Hiding a tool keeps saved work, pending reviews and
+agent permissions intact.
+
 ### Recreate the chart
+
+If **Create chart** is hidden, turn on **Charts** in **Settings → Features**.
 
 1. Open `release/Examples/Sales.csv`. The [sample data](desktop/examples/Sales.csv)
    contains one row per month.
@@ -172,16 +187,26 @@ either connection independently, or leave both disconnected.
 
 ### MCP server
 
-1. Open **MCP access → Share folder**. Select Codex, Claude Code or **Other MCP
-   client** and choose a folder. For a first run, share only `release/Examples`.
-2. Select any projects the client needs and check the permissions. Choose
-   **Review access**. For Codex or Claude Code, select **Install and verify**.
-   For other clients, select **Create connection** and copy the configuration.
-3. Ask the client to try the task below. Open **Agent Activity** with **⇧⌘J**
-   to see the calls, or go to **Review inbox** for pending decisions.
+1. During [workspace setup](#set-up-your-workspace) or in **Settings → MCP access
+   → Share folder**, select one or more agents. Rowbin can register its server
+   directly with Codex (desktop and CLI share one connection), Claude Code,
+   Claude Desktop on macOS, Grok CLI, Antigravity, OpenCode and Pi. Expand **Other agents**
+   if your client isn't listed.
+2. Choose a dedicated folder such as `release/Examples`. By default, agents can
+   read supported files and drafts in that folder and its subfolders and propose
+   changes. Edits and exports require approval. Use **Advanced permissions** to
+   change these defaults or include existing projects.
+3. Choose **Review access → Connect and verify**. For **Manual setup**, follow
+   the instructions shown for that client. Start a new client session and try
+   the prompt below. Open **Agent Activity** with **⇧⌘J** to review requests.
 
 > Inspect Sales.csv and calculate revenue by quarter. Show the SQL you used,
 > create a column chart for review and give me the Rowbin link to the draft.
+
+Each agent has its own connection. In **Settings → MCP access**, you can verify
+it, change permissions or revoke access. When creating a project, select which
+connections can use its register and page. A connection is eligible only if
+its shared folder contains every source folder in the project.
 
 | Task | Example tools |
 | --- | --- |
@@ -242,7 +267,7 @@ granting additional access.
 
 ### Providers for in-app actions
 
-Choose **Connect AI** if you want to ask questions, extract fields or enrich a
+Choose **Home → Connection setup → Connect AI** if you want to ask questions, extract fields or enrich a
 table inside Rowbin.
 
 | Connection | Examples |
@@ -339,9 +364,10 @@ check the number against the page image.
 
 Editing, search, SQL, charts and OCR run locally. External clients and remote
 providers can receive data you share with them. Review the folder, project and
-permissions before connecting a client. By default, a connection created in
-**MCP access** allows reads and proposals. Rowbin asks for approval before
-the client edits a file directly, replaces an original or uses a model.
+permissions before connecting a client. By default, Rowbin asks for approval
+before an agent edits a file, replaces an original or uses a Rowbin AI provider.
+Rowbin blocks local commands and calls to other MCP servers by default.
+These permissions apply only to Rowbin tools.
 
 ```mermaid
 flowchart TB
@@ -404,8 +430,9 @@ The [Sail icon](desktop/icon.svg) supplies the app logo and favicon. Run
 | `cargo run --locked --release -p rowbin --example datasets` | Measure time to first 80 rows, grouped queries, paged calculation evidence and process memory at 100K, 1M and 10M rows |
 
 Run the native smoke test in a graphical session, separately from the release
-build. With Codex and Claude Code installed, `ROWBIN_CLIENT_TEST=1 bun run test`
-also checks client registration. Live provider tests are opt-in and can send data
+build. With `codex`, `claude`, `grok`, `agy`, `opencode` and `pi` on PATH,
+`ROWBIN_CLIENT_TEST=1 bun run test` checks registration in isolated client homes.
+Live provider tests are opt-in and can send data
 or consume quota.
 
 </details>

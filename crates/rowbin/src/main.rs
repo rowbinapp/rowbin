@@ -435,6 +435,10 @@ enum Mcp {
         /// Use a revocable access grant configured in Settings.
         #[arg(long, conflicts_with = "project")]
         share: Option<String>,
+        /// Use the Rowbin profile that issued this grant.
+        #[cfg(windows)]
+        #[arg(long, requires = "share")]
+        profile: Option<PathBuf>,
         /// Limit this server to one project under the root. Exposes only project tools.
         #[arg(long)]
         project: Option<String>,
@@ -540,7 +544,16 @@ impl Cli {
                 root,
                 project,
                 share,
+                #[cfg(windows)]
+                profile,
             }) => {
+                #[cfg(windows)]
+                if let Some(dir) = profile {
+                    ensure!(dir.is_absolute(), "Choose an absolute profile path");
+                    // SAFETY: set_var is thread-safe on Windows. This process
+                    // only serves this grant and starts its broker if needed.
+                    unsafe { std::env::set_var("ROWBIN_HOME", dir) };
+                }
                 if let Some(id) = share {
                     mcp::serve_share(id).await?;
                 } else {

@@ -202,7 +202,7 @@ fn project(store: &Store, p: &Value) -> Result<Project> {
     proj.check(p)?;
     Ok(proj)
 }
-fn roots(p: &Value) -> Result<Vec<PathBuf>> {
+pub(crate) fn roots(p: &Value) -> Result<Vec<PathBuf>> {
     let roots = strings(p, "roots")?;
     ensure!(
         (1..=12).contains(&roots.len()),
@@ -328,8 +328,7 @@ fn create(store: &Store, p: &Value) -> Result<Value> {
     let exclude = exclusions(p)?;
     let name = title(required(p, "name")?)?;
     let id = uid();
-    let mut layout = page::initial();
-    layout["languages"] = json!(crate::pdf::languages(p)?.replace('+', ","));
+    let layout = page::initial(p)?;
     let db = store.db()?;
     db.execute(
         "INSERT INTO projects(id,name,roots,ignored,layout,created) VALUES(?,?,?,?,?,?)",

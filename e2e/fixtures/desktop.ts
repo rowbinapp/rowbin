@@ -52,7 +52,7 @@ class Desktop {
   readonly cli = cli;
   home = mkdtempSync(join(testBase, "rowbin-ui-"));
   socket = join(this.home, "workspace-v8.sock");
-  env = { ...process.env, ROWBIN_HOME: this.home };
+  env: NodeJS.ProcessEnv = { ...process.env, ROWBIN_HOME: this.home };
   paths: string[] = [];
   saveTo = "";
   errors: string[] = [];
@@ -92,7 +92,7 @@ class Desktop {
     await expect(this.page.locator(".status-item")).toHaveText(local ? "Saved locally" : "Saved");
     await expect(this.page.locator(".toast")).toContainText("Saved");
   }
-  async init() {
+  async init(firstRun: boolean) {
     const page = this.page;
     page.on("pageerror", (error) => this.errors.push(String(error)));
     page.on("requestfailed", (req) => {
@@ -116,12 +116,24 @@ class Desktop {
       return this.rpc(message);
     });
     await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Welcome to Rowbin" })).toBeVisible();
+    if (firstRun) return;
+    await page.getByRole("button", { name: "Skip setup" }).click();
     await expect(page.getByRole("heading", { name: "Workspace" })).toBeVisible();
   }
 }
-export const test = base.extend<{ desktop: Desktop }>({
-  desktop: async ({ page }, use, info) => {
+export const test = base.extend<{ desktop: Desktop; firstRun: boolean; isolatedAgents: boolean }>({
+  firstRun: [false, { option: true }],
+  isolatedAgents: [false, { option: true }],
+  desktop: async ({ page, firstRun, isolatedAgents }, use, info) => {
     const workspace = new Desktop(page);
+    if (isolatedAgents)
+      workspace.env = {
+        HOME: workspace.home,
+        ROWBIN_HOME: workspace.home,
+        TMPDIR: workspace.home,
+        PATH: "/usr/bin:/bin",
+      };
     const proc = spawn(cli, ["service"], {
       env: workspace.env,
       stdio: ["ignore", "ignore", "pipe"],
@@ -132,7 +144,7 @@ export const test = base.extend<{ desktop: Desktop }>({
     });
     try {
       await expect.poll(() => existsSync(workspace.socket)).toBeTruthy();
-      await workspace.init();
+      await workspace.init(firstRun);
       await use(workspace);
       if (info.status === "passed") expect(workspace.errors).toEqual([]);
     } finally {

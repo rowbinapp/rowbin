@@ -17,6 +17,10 @@
 .agent-heading h2 {font-size:14px; font-weight:600;letter-spacing:-.02em}
 .agent-heading > svg {color:var(--rowbin-accent)}
 .agent-options {justify-content:space-between; margin-bottom:22px}
+.activity-connections {margin:-8px 0 18px; font-size:12px; color:var(--dim);}
+.activity-connections summary {cursor:pointer; font-weight:550; color:var(--ink);}
+.activity-connections button {text-align:left;width:100%;padding:7px 0;border-bottom:1px solid var(--line);}
+.activity-connections button:hover {color:var(--blue);}
 .activity section + section {margin-top:22px}
 .earlier-activity {width:100%;margin-top:12px;justify-content:center}
 .activity-empty {
