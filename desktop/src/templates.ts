@@ -44,7 +44,7 @@ export function contextFor(request: ActionRequest): TemplateContext {
   if (request.project) return "project";
   const kind = request.files[0]?.doc.meta.kind;
   if (kind === "pdf") return "pdf";
-  return kind === "csv" || kind === "xlsx" ? "table" : "document";
+  return kind === "csv" || kind === "xlsx" || kind === "parquet" ? "table" : "document";
 }
 export function hasFields(t: Template) {
   return t.action === "enrich" || (t.context === "project" && t.action === "extract");

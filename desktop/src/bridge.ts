@@ -5,9 +5,11 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type { Template } from "./templates";
 
-export type Kind = "pdf" | "csv" | "xlsx" | "docx" | "md" | "txt";
+export type Kind = "pdf" | "csv" | "parquet" | "xlsx" | "docx" | "md" | "txt";
 export type Protocol = "chat" | "responses" | "gemini" | "anthropic";
 export interface Meta {
+  engine?: "duckdb";
+  readOnly?: boolean;
   pdf?: { pages: [number, number][]; signed: boolean; languages: string[] };
   path: string;
   kind: Kind;
@@ -106,6 +108,7 @@ export interface Enrichment {
   rows: EnrichedRow[];
 }
 export interface QueryResult {
+  engine?: "duckdb" | "sqlite";
   resultHash?: string;
   selectionId?: string;
   selectedRows?: number;
@@ -273,6 +276,7 @@ export async function watchPdf<T>(
   }
 }
 export const formats: Record<Kind, string[]> = {
+  parquet: ["parquet"],
   pdf: ["pdf"],
   docx: ["docx"],
   xlsx: ["xlsx"],

@@ -22,12 +22,15 @@ pub fn kind(path: &Path) -> Result<&'static str> {
             .as_str()
         {
             "csv" | "tsv" => "csv",
+            "parquet" => "parquet",
             "txt" => "txt",
             "md" | "markdown" => "md",
             "xlsx" => "xlsx",
             "docx" => "docx",
             "pdf" => "pdf",
-            _ => bail!("Supported formats are PDF, DOCX, XLSX, Markdown, text and CSV/TSV"),
+            _ => {
+                bail!("Supported formats are PDF, DOCX, XLSX, Markdown, text, CSV/TSV and Parquet")
+            }
         },
     )
 }

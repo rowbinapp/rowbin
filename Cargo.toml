@@ -19,5 +19,10 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "fs", 
 [profile.dev]
 debug = 0
 
+# DuckDB's C++ initializers also run when the CLI starts for a non-SQL
+# command. Keep those fast without optimizing Rowbin's development code.
+[profile.dev.package.libduckdb-sys]
+opt-level = 2
+
 [profile.release]
 strip = true

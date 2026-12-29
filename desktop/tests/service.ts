@@ -20,7 +20,7 @@ export async function workspace() {
   const env = { PATH: "/usr/bin:/bin", HOME: home, ROWBIN_HOME: home, TMPDIR: home };
   const spawn = () => Bun.spawn([cli, "service"], { env, stdout: "ignore", stderr: "inherit" });
   let service = spawn();
-  const wait = async () => until(async () => existsSync(join(home, "workspace-v6.sock")), Boolean);
+  const wait = async () => until(async () => existsSync(join(home, "workspace-v7.sock")), Boolean);
   await wait();
   async function exec(args: string[], input?: unknown) {
     const child = Bun.spawn([cli, ...args], {

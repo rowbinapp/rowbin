@@ -13,6 +13,13 @@ is unsigned.
 3. Choose **Home → New project** and select `Examples/Invoices`. Search for
    `printer paper` with **⌘K** and open the result in `Cedar.txt`.
 
+## Explore a dataset
+
+Open `Examples/Orders.parquet` and filter for `North`. Select the statistics
+icon next to **Revenue** to see missing values across all 3,012 matching orders.
+Click **Create chart** to compare totals, or **Export CSV** to save all matching
+rows to a new file. Large CSV and TSV files open in the same read-only viewer.
+
 ## Use an agent
 
 Choose **MCP access** to share a folder with a client. Review the folder and permissions.

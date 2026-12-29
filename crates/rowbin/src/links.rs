@@ -145,6 +145,10 @@ fn file_target(store: &Store, p: &Value) -> Result<Value> {
         "Choose a text line"
     );
     match s.kind {
+        _ if s.dataset.is_some() => ensure!(
+            p["range"].is_null() && p["selection"].is_null(),
+            "Link to the dataset without a cell range"
+        ),
         "csv" | "xlsx" => {
             ensure!(p["selection"].is_null(), "Choose a cell range");
             if let Some(raw) = p["range"].as_str() {

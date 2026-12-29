@@ -10,11 +10,12 @@ pub(crate) fn tools() -> Vec<Tool> {
     let mut source = file.clone();
     source.as_object_mut().unwrap().extend(json!({
        "project":s, "view":s, "projectVersion":n,"epoch":{"type":"integer","minimum":0},
-       "header":{"type":"boolean"},"proposalId":s,"sql":s,"limit":n,"resultHash":s,
+       "header":{"type":"boolean"},"proposalId":s,"sql":s,"limit":n,"resultHash":s,"search":s,
+       "engine":{"type":"string","enum":["auto","sqlite","duckdb"]},
        "sources":{"type":"array","minItems":1,"maxItems":12,"items":{"type":"object","properties":file,"required":["path"],"additionalProperties":false}}
     }).as_object().unwrap().clone());
     let src = json!({"type":"object","additionalProperties":false,"properties":source,
-       "description":"A relative CSV/XLSX path with optional sheet and range, or a shared project and optional saved view. For read-only SQL supply sql with path, sources or project. Pass inspected revisions and the query resultHash when available to require exactly the reviewed data."});
+       "description":"A relative CSV/TSV, Parquet or XLSX path. Use search to filter dataset rows, or sheet and range for editable grids, or a shared project and optional saved view. For read-only SQL supply sql with path, sources or project. Pass inspected revisions and the query resultHash when available to require exactly the reviewed data."});
     let spec = json!({"type":"object","additionalProperties":false,"properties":{
        "type":{"type":"string","enum":["bar","column","line","pie"]},"x":s,
        "y":{"type":"array","items":s,"maxItems":16},"title":s,"xTitle":{"type":"string"},"yTitle":{"type":"string"},

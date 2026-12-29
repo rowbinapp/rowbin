@@ -400,7 +400,7 @@ pub(crate) fn register_options(store: &Store, id: &str, options: &Value) -> Resu
             "filter" => v.as_str().is_some_and(|q| q.len() <= 4096),
             "kind" => matches!(
                 v.as_str(),
-                Some("csv" | "xlsx" | "docx" | "pdf" | "txt" | "md")
+                Some("csv" | "parquet" | "xlsx" | "docx" | "pdf" | "txt" | "md")
             ),
             "sort" => v.is_string(),
             "desc" => v.is_boolean(),
@@ -536,7 +536,7 @@ pub fn dispatch(store: &Store, indexer: &Indexer, p: &Value) -> Result<Value> {
         "headers"=>index::headers(store,&proj,p),
         "tables"=>Ok(json!(crate::store::json_rows(&*store.db()?,
             "SELECT json_object('id',id,'path',path,'name',name,'kind',kind,'revision',revision)
-             FROM project_files WHERE project=?1 AND kind IN ('csv','xlsx') AND state='ready'
+             FROM project_files WHERE project=?1 AND kind IN ('csv','xlsx') AND state='ready' AND count>0
              AND (id=?2 OR instr(lower(path),lower(?3))>0)
              ORDER BY id=?2 DESC,name COLLATE NOCASE,path LIMIT 501",
             params![id,p["file"].as_str(),p["filter"].as_str().unwrap_or("")])?)),

@@ -197,6 +197,15 @@ export async function checkNative(workbench: Workbench) {
           if (!doc.meta.localVersion) throw Error("Restored document lost local save protection");
         }
       }
+      stage = "Parquet dataset";
+      await workbench.open([`${folder}/Native.parquet`]);
+      await until(() => document.querySelectorAll(".dataset-grid tbody tr").length === 80);
+      if (
+        workbench.active?.meta.engine !== "duckdb" ||
+        !workbench.active.meta.readOnly ||
+        !document.querySelector(".dataset-grid tbody td")?.textContent?.includes("00001")
+      )
+        throw Error("Native dataset preview lost file metadata or a leading-zero ID");
       stage = "PDF page";
       await workbench.open([`${folder}/Native.pdf`]);
       const pdf = workbench.active;

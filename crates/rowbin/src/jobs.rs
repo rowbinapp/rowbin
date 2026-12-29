@@ -16,6 +16,7 @@ pub struct Runtime {
     pub(crate) indexer: crate::projects::Indexer,
     live: Arc<Mutex<HashMap<String, Running>>>,
     pub(crate) pages: Arc<Mutex<HashMap<String, CancellationToken>>>,
+    pub(crate) analyses: Arc<Mutex<HashMap<String, CancellationToken>>>,
     pub(crate) exports: crate::pdf::Exports,
 }
 struct Running {
@@ -36,6 +37,7 @@ impl Runtime {
             live: Default::default(),
             indexer: Default::default(),
             pages: Default::default(),
+            analyses: Default::default(),
             exports: Default::default(),
         }
     }
@@ -122,6 +124,11 @@ impl Runtime {
                 let store = self.store.clone();
                 let input = src.clone();
                 let snap = tokio::task::spawn_blocking(move || store.source(&input)).await??;
+                if snap.dataset.is_some() {
+                    ensure!(mode != "enrich", crate::analytics::READ_ONLY);
+                    src["kind"] = json!(snap.kind);
+                    src["engine"] = json!("duckdb");
+                }
                 if let Some(pdf) = &snap.pdf {
                     ensure!(
                         mode != "enrich",

@@ -309,7 +309,8 @@ async fn ask(job: &Job, provider: &Provider) -> Result<Value> {
             context.push(pdf_preview(index + 1, &alias, &item, budget));
         } else {
             pdf_only = false;
-            table |= matches!(item["kind"].as_str(), Some("csv" | "xlsx"));
+            table |=
+                item["engine"] != "duckdb" && matches!(item["kind"].as_str(), Some("csv" | "xlsx"));
             let label = json!({"source":index+1, "alias":alias,"name":item["name"],"kind":item["kind"],"sheet":item["sheet"]});
             context.push(format!("{label}\n{}", bounded(&item, budget)));
         }

@@ -457,6 +457,11 @@ export class Workbench {
   save = (doc = this.active, as = false) =>
     this.run(async () => {
       if (!doc) return;
+      if (doc.meta.engine === "duckdb") {
+        if (!doc.editor?.exportDataset) throw Error("Wait for the dataset to finish loading.");
+        await doc.editor.exportDataset();
+        return;
+      }
       if (doc.meta.kind === "pdf") {
         if (!doc.editor?.exportPdf) throw Error("Wait for the PDF reader to open.");
         doc.editor.exportPdf();

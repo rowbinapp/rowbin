@@ -119,7 +119,13 @@ fn reference(db: &Store, root: &Path, src: &Value) -> Result<Value> {
         selection.is_none() || src["range"].is_null() || snap.pdf.is_some(),
         "Choose a range or a text selection"
     );
-    if let Some(pdf) = &snap.pdf {
+    if snap.dataset.is_some() {
+        ensure!(
+            selection.is_none() && src["range"].is_null(),
+            "Use the full dataset for a task"
+        );
+        out["unit"] = json!("dataset");
+    } else if let Some(pdf) = &snap.pdf {
         let range = pdf.range(src)?;
         let languages = crate::pdf::languages(src)?;
         out["unit"] = json!("page");

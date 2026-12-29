@@ -43,7 +43,7 @@ export function capture(doc: Session, previous?: JobSource) {
       }
     : { ...(pinned?.area ?? doc.selection) };
   let revision = previous?.revision ?? (version === doc.written ? meta.revision : undefined);
-  const isTable = meta.kind === "csv" || meta.kind === "xlsx";
+  const isTable = meta.kind === "csv" || meta.kind === "xlsx" || meta.kind === "parquet";
   const useSelection =
     !!(area.text || area.range) && (!!previous || !!pinned || !isTable || area.range !== "A1");
   function check() {
