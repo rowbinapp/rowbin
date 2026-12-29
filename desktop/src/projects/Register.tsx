@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { Fragment, useState } from "react";
 import { destination } from "../bridge";
+import { amount } from "../Calculation";
 import { FileIcon, IconButton, Loader } from "../ui";
 import { Types } from "./Evidence";
 import {
@@ -238,7 +239,7 @@ export function Register({
   };
   const { data, error } = useProjectData<Rows>(
     "records",
-    { ...params, offset, limit },
+    { ...params, offset, limit, summaries: !review && !documents },
     project.epoch,
     filter ? 100 : 0,
   );
@@ -278,6 +279,21 @@ export function Register({
       ))}
     </select>
   );
+  const inspect = (value?: string, review = false) =>
+    hub.wb.showCalculation({
+      op: "project",
+      review,
+      title: value
+        ? (project.layout.fields.find((f) => f.id === value)?.label ?? value)
+        : "Record count",
+      params: {
+        ...params,
+        view: base.id,
+        value,
+        projectVersion: data?.version,
+        epoch: data?.epoch,
+      },
+    });
   const empty = !data?.total && !filter && !kind;
   return (
     <div className={`register ${embed ? "embedded" : ""}`}>
@@ -382,6 +398,44 @@ export function Register({
             />
           )}
         </>
+      )}
+      {data && !documents && !review && (
+        <div className="register-sums">
+          <button type="button" title="Show calculation" onClick={() => inspect()}>
+            Count{" "}
+            <strong>
+              {(data.count ?? data.total).toLocaleString()}
+              {data.pending ? ` of ${((data.count ?? 0) + data.pending).toLocaleString()}` : ""}
+            </strong>
+          </button>
+          {visible.map((f) => {
+            const sums = data.sums?.[f.id];
+            if (!sums) return null;
+            const pending = Object.entries(data.pendingSums?.[f.id] ?? {});
+            return (
+              <Fragment key={f.id}>
+                <button type="button" title="Show calculation" onClick={() => inspect(f.id)}>
+                  {f.label}{" "}
+                  <strong>
+                    {Object.entries(sums)
+                      .map(([unit, n]) => amount(n, unit))
+                      .join(" · ") || "—"}
+                  </strong>
+                </button>
+                {pending.length > 0 && (
+                  <button
+                    type="button"
+                    className="calc-alert"
+                    title={f.label}
+                    onClick={() => inspect(f.id, true)}
+                  >
+                    {pending.map(([unit, n]) => amount(n, unit)).join(" · ")} awaiting review
+                  </button>
+                )}
+              </Fragment>
+            );
+          })}
+        </div>
       )}
       {error ? (
         <p className="form-error" role="alert">

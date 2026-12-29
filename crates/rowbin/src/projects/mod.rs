@@ -1,6 +1,7 @@
 //! A project is private metadata over approved, canonical folders. All
 //! document operations continue to go through the same Store as the editors.
 mod agent;
+pub(crate) mod calculation;
 mod extraction;
 mod index;
 mod page;
@@ -16,6 +17,7 @@ use std::{
 };
 
 pub use agent::{execute, prepare};
+pub(crate) use extraction::amounts;
 pub use index::Indexer;
 
 // Runs inside the workspace upgrade transaction. The full text index is
@@ -400,7 +402,7 @@ pub(crate) fn register_options(store: &Store, id: &str, options: &Value) -> Resu
             "filter" => v.as_str().is_some_and(|q| q.len() <= 4096),
             "kind" => matches!(
                 v.as_str(),
-                Some("csv" | "xlsx" | "docx" | "pdf" | "txt" | "md")
+                Some("csv" | "parquet" | "xlsx" | "docx" | "pdf" | "txt" | "md")
             ),
             "sort" => v.is_string(),
             "desc" => v.is_boolean(),
@@ -486,6 +488,7 @@ pub fn dispatch(store: &Store, indexer: &Indexer, p: &Value) -> Result<Value> {
                     "scope"
                         | "search"
                         | "records"
+                        | "calculation"
                         | "passage"
                         | "query"
                         | "createView"
@@ -536,7 +539,7 @@ pub fn dispatch(store: &Store, indexer: &Indexer, p: &Value) -> Result<Value> {
         "headers"=>index::headers(store,&proj,p),
         "tables"=>Ok(json!(crate::store::json_rows(&*store.db()?,
             "SELECT json_object('id',id,'path',path,'name',name,'kind',kind,'revision',revision)
-             FROM project_files WHERE project=?1 AND kind IN ('csv','xlsx') AND state='ready'
+             FROM project_files WHERE project=?1 AND kind IN ('csv','xlsx') AND state='ready' AND count>0
              AND (id=?2 OR instr(lower(path),lower(?3))>0)
              ORDER BY id=?2 DESC,name COLLATE NOCASE,path LIMIT 501",
             params![id,p["file"].as_str(),p["filter"].as_str().unwrap_or("")])?)),
@@ -545,6 +548,7 @@ pub fn dispatch(store: &Store, indexer: &Indexer, p: &Value) -> Result<Value> {
         "decide"=>page::decide(store,p),
         "createView"|"updatePage"=>page::propose(store,p),
         "records"=>records::read(store,&proj,p),
+        "calculation"=>calculation::report(store,&proj,p),
         "chart"=>records::chart(store,&proj,p),
         "manual"=>records::manual(store,p),
         "review"=>records::review(store,p),
@@ -577,3 +581,25 @@ pub(crate) fn table(store: &Store, p: &Value) -> Result<(Vec<String>, Vec<Vec<Va
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) fn validate_record(store: &Store, t: &Value) -> Result<()> {
+    let proj = project(store, &json!({"project":t["id"]}))?;
+    ensure!(
+        proj.epoch == t["epoch"],
+        "Register changed. Open the calculation again."
+    );
+    let file = required(t, "file")?;
+    index::current(store, &proj, file, required(t, "revision")?)?;
+    if let Some(field) = t["field"].as_str() {
+        records::get_field(&proj, field)?;
+        if t["run"].is_string() {
+            let row = records::read(store, &proj, &json!({"file":file}))?;
+            let proposal = &row["items"][0]["cells"][field]["proposed"];
+            ensure!(
+                proposal["run"] == t["run"] && proposal["state"] != "unsupported",
+                "This review has changed"
+            );
+        }
+    }
+    Ok(())
+}

@@ -10,6 +10,8 @@ export interface Field {
   label: string;
   type: FieldType;
   instruction?: string;
+  currencyCode?: string;
+  currencyField?: string;
   options?: string[];
   lookup?: { file: string; sheet: string; field: string; key: string; display: string };
 }
@@ -134,6 +136,10 @@ export interface RecordRow {
   reference: boolean;
 }
 export interface Rows {
+  sums?: Record<string, Record<string, number>>;
+  pendingSums?: Record<string, Record<string, number>>;
+  pending?: number;
+  count?: number;
   items: RecordRow[];
   total: number;
   offset: number;

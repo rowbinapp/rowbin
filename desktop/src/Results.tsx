@@ -1,12 +1,21 @@
 import { ChartColumn, ChevronLeft, ChevronRight, Download, Expand } from "lucide-react";
 import Papa from "papaparse";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { basename, type Proposal, type QueryResult, type Row } from "./bridge";
 import type { ChartSource } from "./charts";
+import { exportDataset } from "./datasets";
 import { IconButton, Modal } from "./ui";
 import type { ReviewAction, Workbench } from "./workbench";
 
-export function DataTable({ columns, rows }: { columns: string[]; rows: Row[] }) {
+export function DataTable({
+  columns,
+  rows,
+  inspect,
+}: {
+  columns: string[];
+  rows: Row[];
+  inspect?: (row: number, series: number) => void;
+}) {
   const [page, goto] = useState(0);
   const size = 50;
   const max = Math.max(0, Math.ceil(rows.length / size) - 1);
@@ -26,7 +35,22 @@ export function DataTable({ columns, rows }: { columns: string[]; rows: Row[] })
             {rows.slice(offset, offset + size).map((row, i) => (
               <tr key={i}>
                 {row.map((cell, j) => (
-                  <td key={j}>{cell === null ? <em>NULL</em> : String(cell)}</td>
+                  <td key={j}>
+                    {inspect && j > 0 ? (
+                      <button
+                        type="button"
+                        title="Show calculation"
+                        className="calc-value"
+                        onClick={() => inspect(offset + i, j - 1)}
+                      >
+                        {cell === null ? "—" : String(cell)}
+                      </button>
+                    ) : cell === null ? (
+                      <em>NULL</em>
+                    ) : (
+                      String(cell)
+                    )}
+                  </td>
                 ))}
               </tr>
             ))}
@@ -68,7 +92,26 @@ export function Result({
   onSave?: () => void;
 }) {
   const [expanded, toggle] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => () => controller.current?.abort(), []);
+  const full = result.engine === "duckdb" && !!source?.sources?.length;
   function download() {
+    if (full && source?.sources) {
+      const abort = new AbortController();
+      controller.current = abort;
+      setSaving(true);
+      void exportDataset(source.sources, result.sql, "Query results.csv", abort.signal)
+        .then((message) => {
+          if (message) wb.say(message);
+        })
+        .catch(wb.report)
+        .finally(() => {
+          controller.current = null;
+          setSaving(false);
+        });
+      return;
+    }
     const csv = Papa.unparse(
       { fields: result.columns, data: result.rows },
       { escapeFormulae: true },
@@ -94,6 +137,7 @@ export function Result({
         wb.openChart({
           source: {
             ...source,
+            engine: result.engine,
             sql: result.sql,
             proposalId: result.proposalId,
             resultHash: result.resultHash,
@@ -115,7 +159,18 @@ export function Result({
         </strong>
         <div className="spacer" />
         {plot}
-        <IconButton label="Save displayed results as CSV" icon={Download} onClick={download} />
+        {full ? (
+          <button
+            type="button"
+            className="rb-btn"
+            onClick={saving ? () => controller.current?.abort() : download}
+          >
+            <Download size={14} />
+            {saving ? "Cancel export" : "Export all rows"}
+          </button>
+        ) : (
+          <IconButton label="Save displayed results as CSV" icon={Download} onClick={download} />
+        )}
         <IconButton label="Expand results" icon={Expand} onClick={() => toggle(true)} />
       </div>
       {result.selectedRows != null && (
@@ -127,10 +182,20 @@ export function Result({
       {grid}
       <details>
         <summary>Query and sources</summary>
+        <p>
+          SQL results have no verified mapping to individual input rows. Check the query and source
+          versions.
+        </p>
         <pre>{result.sql}</pre>
         {result.sources.map((s) => (
           <p key={s.alias}>
             <code>{s.alias}</code> · {s.file} · {s.rows} {s.rows === 1 ? "row" : "rows"}
+            {s.revision && (
+              <>
+                {" "}
+                · Revision <code title={s.revision}>{s.revision.slice(0, 10)}</code>
+              </>
+            )}
           </p>
         ))}
       </details>
@@ -142,13 +207,14 @@ export function Result({
             <button
               type="button"
               className="rb-btn"
+              disabled={saving}
               onClick={() => {
                 toggle(false);
                 download();
               }}
             >
               <Download size={15} />
-              Save as CSV
+              {full ? "Export all rows" : "Save as CSV"}
             </button>
           </div>
         </Modal>

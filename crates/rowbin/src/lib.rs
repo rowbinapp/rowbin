@@ -1,5 +1,7 @@
 pub mod agent;
+pub mod analytics;
 mod builtin;
+mod calculation;
 mod charts;
 #[cfg(test)]
 mod checks;

@@ -11,6 +11,7 @@ import {
   rpc,
   type VersionDiff,
 } from "./bridge";
+import { amount } from "./Calculation";
 import { Markdown } from "./Markdown";
 import { ChartView, DataTable, Result, Review } from "./Results";
 import "./activity.css";
@@ -615,7 +616,39 @@ export function Turn({ wb, id }: { wb: Workbench; id: string }) {
         </div>
       )}
       {external && job.status === "completed" && <pre>{JSON.stringify(job.result, null, 2)}</pre>}
+      {result?.calculationWarnings?.map((warning, i) => (
+        <p className="calc-alert" key={i}>
+          {warning}
+        </p>
+      ))}
       {result?.answer && <Markdown text={result.answer} pageAction={pageAction} />}
+      {result?.calculations?.map((report, i) => (
+        <details key={i} open className="calculation">
+          <summary>
+            {[
+              report.sourceName,
+              report.category,
+              report.series ?? report.measure ?? "Count",
+              amount(report.value, report.currency),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </summary>
+          <small>
+            {report.items.length} of {report.counts.included} contributions · {report.counts.review}{" "}
+            need review
+          </small>
+          {report.items.map((r, j) => (
+            <div className="rb-row" key={j}>
+              <span>
+                {r.name} {r.cell ?? r.evidence?.cell}
+              </span>
+              <div className="spacer" />
+              <strong>{amount(r.value, r.currency)}</strong>
+            </div>
+          ))}
+        </details>
+      ))}
       {req.project && result?.plan && pending && (
         <button
           type="button"

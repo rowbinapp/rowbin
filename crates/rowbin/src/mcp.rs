@@ -53,8 +53,9 @@ pub fn changes_schema() -> Value {
 pub(crate) fn catalog() -> Vec<Tool> {
     let string = json!({"type":"string"});
     let num = json!({"type":"integer","minimum":0});
-    let data = json!({"path":string,"sheet":string,"range":string,"languages":string,"offset":num,"limit":num,"search":string});
-    let extra = json!({"type":"array","maxItems":11,"items":{"type":"object","required":["path"],"additionalProperties":false,"properties":{"path":string,"sheet":string,"range":string,"languages":string}}});
+    let data = json!({"path":string,"sheet":string,"range":string,"languages":string,"offset":num,"limit":num,"search":string,
+        "sort":string,"descending":{"type":"boolean"},"stats":string,"revision":string,"columnOffset":num});
+    let extra = json!({"type":"array","maxItems":11,"items":{"type":"object","required":["path"],"additionalProperties":false,"properties":{"path":string,"sheet":string,"range":string,"languages":string,"revision":string}}});
     let job = json!({"id":string});
     let builtin = |t: Builtin, mut public: Value, required: &[&str]| {
         public
@@ -78,19 +79,25 @@ pub(crate) fn catalog() -> Vec<Tool> {
         ),
         tool(
             "rowbin_inspect",
-            "Read a file, including embedded and OCR text of PDF pages. Ranges are A1:D12 or 3:8 for lines, paragraphs and pages. A slow PDF read returns pdfPending and id. Poll rowbin_job.",
+            "Read a file. Large CSV/TSV and Parquet return engine=duckdb, readOnly, schema and paged rows. Use offset, limit, search, sort (column), descending, stats (column) and revision. For editable grids use A1:D12, or 3:8 for lines, paragraphs and PDF pages. Slow PDF OCR returns pdfPending and id. Poll rowbin_job.",
             data,
             &["path"],
         ),
         builtin(
             Builtin::Query,
-            json!({"path":string,"sheet":string,"range":string,"languages":string,"limit":num,"additionalFiles":extra}),
+            json!({"path":string,"sheet":string,"range":string,"languages":string,"limit":num,"revision":string,"engine":{"type":"string","enum":["auto","sqlite","duckdb"]},"additionalFiles":extra}),
             &["path", "sql"],
         ),
         tool(
             "rowbin_versions",
             "List saved versions for this editable document.",
             json!({"path":string}),
+            &["path"],
+        ),
+        tool(
+            "rowbin_dataset_calculation",
+            "Count rows or sum a numeric column in a CSV, TSV or Parquet file. Use search to match a view and revision for stable paging.",
+            json!({"path":string,"revision":string,"search":string,"sum":string,"limit":num,"offset":num,"section":string}),
             &["path"],
         ),
         tool(
@@ -194,6 +201,12 @@ pub(crate) fn project_catalog() -> Vec<Tool> {
             &["file", "revision", "part"],
         ),
         tool(
+            "rowbin_project_calculation",
+            "Inspect the count of matching records or sum a numeric field by ID. Use view for a saved view, group and category for one group. Return reviewLink to the user.",
+            json!({"view":s,"value":s,"filter":s,"kind":s,"group":s,"category":s,"offset":n,"limit":n,"section":s,"projectVersion":n,"epoch":n}),
+            &[],
+        ),
+        tool(
             "rowbin_project_records",
             "Read the register with per-field evidence and review state. Only cell.value has been approved. Use a view ID or a file ID to narrow scope.",
             json!({"file":s,"view":s,"filter":s,"status":s,"kind":s,"review":{"type":"boolean"},"limit":n,"offset":n}),
@@ -271,6 +284,7 @@ impl Access {
                 p["op"] = json!("project");
                 p["action"] = json!(match op {
                     "project" => "scope",
+                    "project_calculation" => "calculation",
                     "project_records" => "records",
                     "project_search" => "search",
                     "project_passage" => "passage",
@@ -329,7 +343,7 @@ pub(crate) fn file_request(root: &Path, op: &str, mut p: Value, has_path: bool) 
     }
     if matches!(op, "ask" | "query") {
         let mut sources = vec![
-            json!({"path":p["path"],"root":root,"sheet":p["sheet"],"range":p["range"],"languages":p["languages"]}),
+            json!({"path":p["path"],"root":root,"sheet":p["sheet"],"range":p["range"],"languages":p["languages"],"revision":p["revision"]}),
         ];
         if let Some(extra) = p
             .as_object_mut()
@@ -339,7 +353,7 @@ pub(crate) fn file_request(root: &Path, op: &str, mut p: Value, has_path: bool) 
             ensure!(items.len() <= 11, "Attach up to 11 additional files");
             for item in items {
                 let path = scoped(root, required(item, "path")?)?;
-                sources.push(json!({"path":path,"root":root,"sheet":item["sheet"],"range":item["range"],"languages":item["languages"]}));
+                sources.push(json!({"path":path,"root":root,"sheet":item["sheet"],"range":item["range"],"languages":item["languages"],"revision":item["revision"]}));
             }
         }
         p["sources"] = json!(sources);
@@ -350,6 +364,10 @@ pub(crate) fn file_request(root: &Path, op: &str, mut p: Value, has_path: bool) 
             p["mode"] = json!("pdfExport");
             p["origin"] = json!(root);
             "start"
+        }
+        "dataset_calculation" => {
+            p["origin"] = json!(root);
+            "datasetCalculation"
         }
         "version_diff" => "versionDiff",
         "ask" | "enrich" | "ocr" | "version_restore" | "replace_original" => {

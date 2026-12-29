@@ -41,6 +41,24 @@ pub struct Preview {
 }
 #[derive(Subcommand)]
 pub enum Project {
+    /// Inspect a count or sum with included and excluded records (field IDs).
+    Calculation {
+        project: String,
+        #[command(flatten)]
+        slice: Slice,
+        #[arg(long)]
+        value: Option<String>,
+        #[arg(long, requires = "category")]
+        group: Option<String>,
+        #[arg(long, requires = "epoch")]
+        project_version: Option<u64>,
+        #[arg(long)]
+        epoch: Option<u64>,
+        #[arg(long, requires = "group")]
+        category: Option<String>,
+        #[command(flatten)]
+        page: EvidencePage,
+    },
     /// Show projects and review counts.
     List,
     /// Index one or more approved folders locally.
@@ -258,6 +276,7 @@ impl Project {
     pub fn request(&self) -> Result<Value> {
         use Project::*;
         let mut p=match self{
+            Calculation{project,slice,value,group,category,page,project_version,epoch}=>slice.apply(page.apply(json!({"action":"calculation","project":project,"projectVersion":project_version,"epoch":epoch,"value":value,"group":group,"category":category}))),
             List=>json!({"action":"list"}),
             Create{name,root,exclude,..}=>json!({"action":"create","roots":folders(root)?,"ignored":exclude,"name":name}),
             Show{project}=>json!({"action":"get","project":project}),

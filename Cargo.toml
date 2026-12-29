@@ -5,7 +5,7 @@ default-members = ["crates/rowbin", "crates/transport"]
 
 [workspace.package]
 edition = "2024"
-version = "0.7.0"
+version = "0.8.0"
 license = "MIT"
 rust-version = "1.97"
 
@@ -18,6 +18,11 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "fs", 
 
 [profile.dev]
 debug = 0
+
+# DuckDB's C++ initializers also run when the CLI starts for a non-SQL
+# command. Keep those fast without optimizing Rowbin's development code.
+[profile.dev.package.libduckdb-sys]
+opt-level = 2
 
 [profile.release]
 strip = true

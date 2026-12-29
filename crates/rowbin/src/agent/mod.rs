@@ -309,7 +309,8 @@ async fn ask(job: &Job, provider: &Provider) -> Result<Value> {
             context.push(pdf_preview(index + 1, &alias, &item, budget));
         } else {
             pdf_only = false;
-            table |= matches!(item["kind"].as_str(), Some("csv" | "xlsx"));
+            table |=
+                item["engine"] != "duckdb" && matches!(item["kind"].as_str(), Some("csv" | "xlsx"));
             let label = json!({"source":index+1, "alias":alias,"name":item["name"],"kind":item["kind"],"sheet":item["sheet"]});
             context.push(format!("{label}\n{}", bounded(&item, budget)));
         }
@@ -323,6 +324,10 @@ async fn ask(job: &Job, provider: &Provider) -> Result<Value> {
         prompt.push('\n');
         prompt.push_str(Tool::Enrich.instructions());
         prompt.push_str("\nFor table answers, check the schema, verify calculations and cite supporting rows. Include units and explain assumptions.");
+    }
+    if !pdf_only && job.request["origin"].is_null() {
+        prompt.push_str(r#"
+For a grouped sum or count explanation on a single table use {"action":"show_calculation","source":1,"group":"Quarter","category":"Q1","value":"Revenue"}. Use exact column names. Omit value for counts. Cite the total and each included row and amount once. If hasMore, explain that only a sample is shown. Never invent missing rows."#);
     }
     prompt.push_str(action_hint(&job.request));
     let mut chain = builtin::Chain::default();
@@ -340,6 +345,7 @@ async fn ask(job: &Job, provider: &Provider) -> Result<Value> {
     ));
     let mut steps = String::new();
     let mut evidence = vec![];
+    let mut explanation = crate::calculation::Explanation::default();
     let mut proposals = vec![];
     let mut enrichments = vec![];
     let mut previous_query = None;
@@ -380,9 +386,9 @@ async fn ask(job: &Job, provider: &Provider) -> Result<Value> {
             };
             if output["action"].is_null() {
                 let answer = output["answer"].as_str().unwrap_or(&text);
-                return Ok(
-                    json!({"answer":answer,"chart":output["chart"],"sources":sources,"evidence":evidence,"proposals":proposals,"enrichments":enrichments}),
-                );
+                return Ok(explanation.finish(
+                    json!({"answer":answer,"chart":output["chart"],"sources":sources,"evidence":evidence,"proposals":proposals,"enrichments":enrichments}), &job.request
+                ));
             }
             (builtin::normalize(output)?, None, true)
         };
@@ -435,6 +441,7 @@ async fn ask(job: &Job, provider: &Provider) -> Result<Value> {
             chain.observe(job, &action, &result);
             previous_query = (tool == Some(Tool::Query)).then(|| action.clone());
         }
+        explanation.observe(&action, &result);
         reminded = repeated;
         if let Some(id) = result["pendingReview"].as_str() {
             proposals.push(id.to_owned());

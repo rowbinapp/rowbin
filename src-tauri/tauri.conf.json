@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Rowbin",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "identifier": "app.rowbin.desktop",
   "build": {
     "frontendDist": "../desktop/dist",
@@ -35,6 +35,7 @@
     "externalBin": ["binaries/rowbin"],
     "fileAssociations": [
       { "ext": ["pdf"], "name": "PDF document", "role": "Viewer" },
+      { "ext": ["parquet"], "name": "Parquet dataset", "role": "Viewer" },
       { "ext": ["xlsx"], "name": "Excel spreadsheet", "role": "Editor" },
       { "ext": ["docx"], "name": "Word document", "role": "Editor" },
       { "ext": ["md", "markdown", "txt"], "name": "Text document", "role": "Editor" },

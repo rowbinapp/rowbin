@@ -74,6 +74,7 @@ if [[ -f "$manuals/DESKTOP.md" ]]; then
   cp "$manuals/docs/rowbin-0.7-competitive-review.md" "$manuals/docs/rowbin-roadmap.md" release/docs/
 fi
 cp desktop/tests/fixtures/reader.pdf "release/Examples/Mixed report.pdf"
+if [[ ! -e release/Examples/Orders.parquet ]]; then cp desktop/tests/fixtures/Orders.parquet release/Examples/Orders.parquet; fi
 cp desktop/tests/fixtures/languages.pdf "release/Examples/OCR languages.pdf"
 # Leave a user's edited example alone on a rebuild.
 for name in Sales.csv "Spring plan.md"; do

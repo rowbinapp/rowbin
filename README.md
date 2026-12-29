@@ -85,11 +85,29 @@ The build puts the app, CLI, sample files and installer in `release/`.
 2. Press **⌘J** and choose **Create chart**. Select **Column**, set **Category**
    to **Quarter** and set **Aggregation** to **Sum**.
 3. Select **Revenue** and **Cost** under **Values**. Switch to **Data** to check
-   the totals. Q1 revenue is **62,750** (18,400 + 20,750 + 23,600).
+   the totals. Click **62,750** for Q1 revenue. **Show calculation** lists January
+   (18,400), February (20,750) and March (23,600). Select February to open B3.
 4. Choose **Save chart**. You can reopen the chart, preview a refresh when the
    source changes, or export it as PNG or SVG.
 
 ## Features
+
+### Check a count or sum
+
+Select a register total, a value on a project chart or **Show calculation** in
+Chart Studio. Compare **Included**, **Needs review** and **Filtered out**.
+A known amount awaiting approval appears beside the total. Open its record to
+check the proposed value against the source. Currency columns can use one
+three-letter code or a code from another field. Rowbin keeps units separate.
+
+In `Orders.parquet`, filter by `North` and click **Sum** in the Revenue statistics.
+Of 3,012 matches, 2,409 contribute a value and 603 have no revenue recorded.
+The calculation covers every page. Select an entry to open its original row.
+
+Saved charts retain their numbers until you confirm a refresh. Rowbin can
+keep compact spreadsheet and register evidence with the snapshot. Dataset
+details require the matching revision. SQL charts show the statement and
+source revisions when individual rows cannot be identified.
 
 ### Find a number in its original document
 
@@ -119,12 +137,32 @@ The next line gives the invoice total of **$225**.
 | DOCX | Edit rich text | Paragraphs | DOCX |
 | XLSX | Edit worksheets | Sheet or range | XLSX |
 | CSV, TSV | Edit, filter and chart rows | Table or range | CSV or TSV |
+| Large CSV, TSV and Parquet | Browse pages, sort, filter, inspect columns and chart | DuckDB over the full dataset | New CSV |
 | Markdown | Edit and preview side by side | Lines | Markdown |
 | Plain text | Edit text | Lines | Text |
 | PDF | Read, search and run OCR | Pages with text and OCR metadata | Original or searchable PDF, text or Markdown |
 
 SQL runs on the selected data. Use `_row` to trace a result to its source row,
 paragraph, line or page. For documents, `content` holds the text.
+
+### Working with large datasets
+
+Open `release/Examples/Orders.parquet` and filter for `North`. The grid shows a
+page at a time. Click the statistics icon beside **Revenue** to see 603 missing
+values across all 3,012 matching orders. **Create chart** and **Export CSV**
+use the entire filtered view. The original stays read-only.
+
+![Orders.parquet sorted by units, showing revenue statistics for 3,012 orders in the North region](assets/readme/dataset-view.png)
+
+Rowbin bundles [DuckDB](https://github.com/duckdb/duckdb-rs) for Parquet and
+CSV/TSV files above 64 MiB, four million cells, 1,048,576 rows or 16,384 columns.
+It runs offline in a local worker. SQLite still manages the workspace, search,
+drafts and versions, and handles queries on editable files and project registers.
+There is no database setup or migration.
+
+On Windows, each DuckDB request copies its inputs into a temporary folder
+and removes it when the request finishes. Leave space on the temporary drive
+for the inputs, any exported CSV and query scratch files.
 
 ## Integrations
 
@@ -148,13 +186,15 @@ either connection independently, or leave both disconnected.
 | Task | Example tools |
 | --- | --- |
 | Inspect a file or recognize scanned pages | `rowbin_inspect`, `rowbin_ocr` |
+| Trace a count or sum | `rowbin_chart_calculation`, `rowbin_dataset_calculation`, `rowbin_project_calculation` |
 | Calculate totals or propose new columns | `rowbin_query`, `rowbin_enrich` |
 | Propose an edit or a chart | `rowbin_propose`, `rowbin_create_chart` |
 | Locate and verify project evidence | `rowbin_project_search`, `rowbin_project_passage` |
 
-Available tools depend on the scope and permissions. For example, to enrich only
-a subset of rows, an agent can select `_row` with `rowbin_query` and `selectFor`,
-then pass the resulting `selectionId` to `rowbin_enrich`.
+Available tools depend on the scope and permissions. For an editable table,
+an agent can select `_row` with `rowbin_query` and `selectFor`, then pass the
+resulting `selectionId` to `rowbin_enrich`. For a read-only dataset, use a query
+to select a smaller subset and export it to a new CSV in the app or CLI.
 
 <details>
 <summary>Configure a stdio server for one folder</summary>
@@ -232,12 +272,41 @@ workspace as the desktop app.
 | 62,750 | 81,700 | 99,000 | 124,400 |
 
 <details>
+<summary>Analyze Parquet and export a full query result</summary>
+
+```sh
+./release/rowbin inspect release/Examples/Orders.parquet --search North --stats Revenue --limit 5
+./release/rowbin query --file release/Examples/Orders.parquet \
+  "SELECT Region, SUM(Units) AS units FROM data GROUP BY Region ORDER BY Region"
+./release/rowbin query --file release/Examples/Orders.parquet \
+  "SELECT * EXCLUDE (_row) FROM data WHERE Region = 'North'" --export North.csv
+```
+
+`--export` streams all rows returned by the statement to a **new** CSV. A SQL
+`LIMIT` still applies. Use `--engine duckdb` to analyze a smaller CSV or TSV.
+Join up to 12 CSV, TSV or Parquet sources by repeating `--file` and referring
+to `data`, `data2` and so on. In MCP, use `rowbin_inspect`, `rowbin_query` and
+`rowbin_create_chart` with shared relative paths. File reads, network access
+and extension loading through user SQL are disabled.
+
+</details>
+
+<details>
 <summary>Create a chart and search invoices from the terminal</summary>
 
 ```sh
 ./release/rowbin chart create --file release/Examples/Sales.csv \
   --type column --x Quarter --y Revenue --y Cost --aggregation sum \
   --title "Revenue and cost by quarter"
+```
+
+Use the chart ID and version returned by the first command. For a project, use
+the view and field IDs from `project show`.
+
+```sh
+./release/rowbin chart calculation CHART_ID --version 1 --category Q1 --series Revenue
+./release/rowbin dataset calculation release/Examples/Orders.parquet --sum Revenue --search North --section review
+./release/rowbin project calculation PROJECT_ID --view VIEW_ID --value total
 ```
 
 If you already indexed the invoices in the app, skip `project create`.
@@ -280,7 +349,8 @@ flowchart TB
     CLI["rowbin CLI"] --> Service
     Agent["MCP client"] --> MCP["Rowbin MCP server"] --> Service
     Service --> Files["Files and local versions"]
-    Service --> Index["Project index and SQL"]
+    Service --> Index["SQLite · workspace, search and editable file queries"]
+    Service --> Analytics["DuckDB worker · large CSV, TSV and Parquet"]
     Service -.-> Provider["Optional AI provider"]
 ```
 
@@ -310,6 +380,10 @@ development mode. The [short guide](desktop/Start%20here.md) and
 The desktop build works on its own. If you maintain a separate local manual,
 set `ROWBIN_DOCS_DIR` to its absolute directory to include it beside the app.
 
+The Rust build compiles DuckDB and Parquet support from bundled C++ sources.
+Allow extra time on the first build. The app and CLI need no DuckDB installation,
+server or extension downloads.
+
 The [Sail icon](desktop/icon.svg) supplies the app logo and favicon. Run
 `bun run desktop:icons` after changing it to regenerate the macOS icons.
 
@@ -327,6 +401,7 @@ The [Sail icon](desktop/icon.svg) supplies the app logo and favicon. Run
 | `bun run desktop:smoke` | Native window, menus, links and file handling |
 | `bun run desktop:opencode` | Installed OpenCode client with a local fixture |
 | `bun run desktop:source` | Package source, examples, README assets and tests |
+| `cargo run --locked --release -p rowbin --example datasets` | Measure time to first 80 rows, grouped queries, paged calculation evidence and process memory at 100K, 1M and 10M rows |
 
 Run the native smoke test in a graphical session, separately from the release
 build. With Codex and Claude Code installed, `ROWBIN_CLIENT_TEST=1 bun run test`
@@ -334,6 +409,42 @@ also checks client registration. Live provider tests are opt-in and can send dat
 or consume quota.
 
 </details>
+
+<details>
+<summary>Local dataset benchmark</summary>
+
+Run `cargo run --locked --release -p rowbin --example datasets` to generate
+synthetic orders and verify the results. Each case starts a new process and
+workspace. The first query returns 80 rows. The next three queries group orders
+by region and calculate counts and sums. The table shows the median of those
+three runs on an Apple M4 Pro. The OS file cache was left enabled.
+After measuring the ten-million-row CSV, the benchmark also exports the full
+table and verifies the row count and file hash on reopening it. Writing the
+full three-column CSV took 1,214 ms after the first read.
+
+| Rows | Source | Engine | First 80 | Group and sum | Peak RSS, main / worker |
+| ---: | --- | --- | ---: | ---: | ---: |
+| 100,000 | CSV | SQLite | 41 ms | 51 ms | 38 MiB / — |
+| 100,000 | CSV | DuckDB | 64 ms | 44 ms | 12 MiB / 40 MiB |
+| 100,000 | Parquet | DuckDB | 32 ms | 43 ms | 12 MiB / 37 MiB |
+| 1,000,000 | CSV | SQLite | 430 ms | 558 ms | 322 MiB / — |
+| 1,000,000 | CSV | DuckDB | 224 ms | 90 ms | 12 MiB / 53 MiB |
+| 1,000,000 | Parquet | DuckDB | 53 ms | 46 ms | 12 MiB / 40 MiB |
+| 10,000,000 | CSV | DuckDB | 1,897 ms | 564 ms | 12 MiB / 194 MiB |
+| 10,000,000 | Parquet | DuckDB | 106 ms | 45 ms | 12 MiB / 41 MiB |
+
+The benchmark measures Rowbin's query path, including file validation and worker
+startup. The two memory peaks are measured independently. The ten-million-row
+CSV exceeds Rowbin's editable grid limits, so only the DuckDB path runs there.
+Timings vary with column count, data types, hardware and cache state.
+
+</details>
+
+### Upgrade notes
+
+Rowbin 0.8.0 uses workspace protocol 8 and retains database schema 6. Update
+the app, CLI and MCP clients together. Charts saved before this release keep
+their original values. Preview and confirm a refresh to save row evidence.
 
 ### Contributing
 

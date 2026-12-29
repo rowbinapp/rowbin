@@ -12,6 +12,7 @@ import { Component, type ReactNode, useEffect, useId, useRef } from "react";
 import type { Kind } from "./bridge";
 
 export const names: Record<Kind, string> = {
+  parquet: "Parquet dataset",
   pdf: "PDF",
   docx: "Document",
   xlsx: "Workbook",
@@ -20,6 +21,7 @@ export const names: Record<Kind, string> = {
   csv: "CSV table",
 };
 const icons: Record<Kind, LucideIcon> = {
+  parquet: Table2,
   pdf: FileScan,
   docx: FileText,
   xlsx: FileSpreadsheet,
@@ -27,7 +29,7 @@ const icons: Record<Kind, LucideIcon> = {
   txt: NotepadText,
   csv: Table2,
 };
-export const kinds = Object.keys(names).filter((k) => k !== "pdf") as Kind[];
+export const kinds = Object.keys(names).filter((k) => k !== "pdf" && k !== "parquet") as Kind[];
 export function FileIcon({ kind, size = 16 }: { kind: Kind; size?: number }) {
   const Icon = icons[kind];
   return <Icon className={`file-icon ${kind}`} size={size} aria-hidden="true" />;

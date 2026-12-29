@@ -58,6 +58,7 @@ pub async fn run(job: &Job, action: &Value, step: Option<i64>) -> Result<Value> 
         return Ok(prior);
     }
     let s = job.db().source(src)?;
+    ensure!(s.dataset.is_none(), crate::analytics::READ_ONLY);
     ensure!(s.rev == src["revision"], "Source changed before enrichment");
     ensure!(
         matches!(s.kind, "csv" | "xlsx"),

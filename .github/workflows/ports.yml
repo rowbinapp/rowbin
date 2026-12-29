@@ -7,6 +7,9 @@ on:
     paths:
       - .github/workflows/ports.yml
       - scripts/desktop/port-build.ts
+      - scripts/desktop/verify-release.ts
+      - crates/rowbin/Cargo.toml
+      - crates/rowbin/src/analytics/**
       - src-tauri/tauri.linux.conf.json
       - src-tauri/tauri.windows.conf.json
       - crates/**/windows.rs

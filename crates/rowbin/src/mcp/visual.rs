@@ -10,11 +10,12 @@ pub(crate) fn tools() -> Vec<Tool> {
     let mut source = file.clone();
     source.as_object_mut().unwrap().extend(json!({
        "project":s, "view":s, "projectVersion":n,"epoch":{"type":"integer","minimum":0},
-       "header":{"type":"boolean"},"proposalId":s,"sql":s,"limit":n,"resultHash":s,
+       "header":{"type":"boolean"},"proposalId":s,"sql":s,"limit":n,"resultHash":s,"search":s,
+       "engine":{"type":"string","enum":["auto","sqlite","duckdb"]},
        "sources":{"type":"array","minItems":1,"maxItems":12,"items":{"type":"object","properties":file,"required":["path"],"additionalProperties":false}}
     }).as_object().unwrap().clone());
     let src = json!({"type":"object","additionalProperties":false,"properties":source,
-       "description":"A relative CSV/XLSX path with optional sheet and range, or a shared project and optional saved view. For read-only SQL supply sql with path, sources or project. Pass inspected revisions and the query resultHash when available to require exactly the reviewed data."});
+       "description":"A relative CSV/TSV, Parquet or XLSX path. Use search to filter dataset rows, or sheet and range for editable grids, or a shared project and optional saved view. For read-only SQL supply sql with path, sources or project. Pass inspected revisions and the query resultHash when available to require exactly the reviewed data."});
     let spec = json!({"type":"object","additionalProperties":false,"properties":{
        "type":{"type":"string","enum":["bar","column","line","pie"]},"x":s,
        "y":{"type":"array","items":s,"maxItems":16},"title":s,"xTitle":{"type":"string"},"yTitle":{"type":"string"},
@@ -22,6 +23,12 @@ pub(crate) fn tools() -> Vec<Tool> {
        "sort":{"type":"string","enum":["source","label","valueAsc","valueDesc"]}
     }});
     vec![
+        tool(
+            "rowbin_chart_calculation",
+            "Inspect a count or sum by category and series, using a chart id and version from this connection. Include project for a project chart.",
+            json!({"id":s,"version":n,"category":s,"series":s,"project":s,"section":s,"offset":{"type":"integer","minimum":0},"limit":n}),
+            &["id", "version", "category"],
+        ),
         tool(
             "rowbin_create_chart",
             "Create a reviewable chart draft from real data. Inspect the source first. Set spec.x to the category column and spec.y to numeric column names, or choose count. Return appLink to the user. No changes to source files.",
@@ -57,7 +64,12 @@ pub(crate) fn tools() -> Vec<Tool> {
 pub(crate) fn supported(op: &str) -> bool {
     matches!(
         op,
-        "create_chart" | "update_chart" | "export_chart" | "list_charts" | "get_link"
+        "chart_calculation"
+            | "create_chart"
+            | "update_chart"
+            | "export_chart"
+            | "list_charts"
+            | "get_link"
     )
 }
 /// Reject nested keys even with clients that skip MCP schema validation.
@@ -185,7 +197,9 @@ pub(crate) fn request(
         }
     } else {
         a["op"] = json!("chart");
-        a["action"] = json!(if op == "list_charts" {
+        a["action"] = json!(if op == "chart_calculation" {
+            "calculation"
+        } else if op == "list_charts" {
             "list"
         } else {
             op.trim_end_matches("_chart")

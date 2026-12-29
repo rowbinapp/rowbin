@@ -40,7 +40,8 @@ function ChartLibrary({ wb }: { wb: Workbench }) {
   }, [refresh]);
   const file = wb.active?.meta;
   const project = wb.projects.active;
-  const available = file?.kind === "csv" || file?.kind === "xlsx" || project;
+  const available =
+    file?.kind === "csv" || file?.kind === "xlsx" || file?.kind === "parquet" || project;
   const matching = rows?.filter((v) =>
     `${v.title} ${v.sourceName}`.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()),
   );

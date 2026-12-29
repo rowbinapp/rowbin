@@ -60,6 +60,25 @@ pub(super) fn fields(fields: &[Value]) -> Result<()> {
             f["type"] == "select" || f.get("options").is_none(),
             "Only select fields can have options"
         );
+        if f.get("currencyCode").is_some() || f.get("currencyField").is_some() {
+            ensure!(
+                f["type"] == "currency",
+                "Only currency fields support units"
+            );
+            if let Some(code) = f.get("currencyCode") {
+                ensure!(
+                    f.get("currencyField").is_none()
+                        && code.as_str().is_some_and(super::calculation::valid_code),
+                    "Choose one three-letter uppercase currency code or a currency column"
+                );
+            } else {
+                ensure!(
+                    fields.iter().any(|other| other["id"] == f["currencyField"]
+                        && matches!(other["type"].as_str(), Some("text" | "select" | "link"))),
+                    "Choose an existing text, select or linked currency column"
+                );
+            }
+        }
         let label = title(required(f, "label")?)?;
         ensure!(
             labels.insert(label.to_lowercase()),

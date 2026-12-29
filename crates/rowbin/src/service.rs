@@ -9,9 +9,40 @@ use serde_json::{Value, json};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::{fs, path::PathBuf, sync::Arc, time::Duration};
-use tokio::{sync::Semaphore, time::timeout};
+use tokio::{io::AsyncReadExt, sync::Semaphore, time::timeout};
+use tokio_util::sync::CancellationToken;
 
 impl Runtime {
+    async fn analyze(&self, body: Value, stop: CancellationToken) -> Result<Value> {
+        let id = body["analysisId"].as_str().map(String::from);
+        if let Some(id) = &id {
+            let mut running = self.analyses.lock().await;
+            ensure!(
+                !id.is_empty() && id.len() <= 80 && !running.contains_key(id),
+                "Invalid or duplicate analysis ID"
+            );
+            running.insert(id.clone(), stop.clone());
+        }
+        let store = self.store.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            if body["op"] == "inspect" {
+                store
+                    .snapshot_with(&crate::store::request_path(&body)?, &stop)?
+                    .inspect_with(&body, &stop)
+            } else if body["op"] == "datasetCalculation" {
+                crate::calculation::dataset(&store, &body, &stop)
+            } else if body["op"] == "chart" {
+                crate::charts::dispatch_with(&store, &body, &stop)
+            } else {
+                query::run_with(&store, &body, &stop)
+            }
+        })
+        .await;
+        if let Some(id) = id {
+            self.analyses.lock().await.remove(&id);
+        }
+        result?
+    }
     pub async fn dispatch(&self, body: Value) -> Result<Value> {
         let op = required(&body, "op")?.to_string();
         match op.as_str() {
@@ -21,6 +52,16 @@ impl Runtime {
             }
             "pdfPage" | "pdfRender" | "pdfStop" | "pdfClear" => self.page(&op, body).await,
             "inspect" | "query" if crate::pdf::has_pdf(&body) => self.pdf_read(body).await,
+            "cancelAnalysis" => {
+                let id = required(&body, "analysisId")?;
+                if let Some(token) = self.analyses.lock().await.get(id) {
+                    token.cancel();
+                }
+                Ok(json!(true))
+            }
+            "inspect" | "query" | "datasetExport" | "datasetCalculation" | "chart" => {
+                self.analyze(body, CancellationToken::new()).await
+            }
             "pdfChunk" => self.exports.chunk(&body),
             "project" => {
                 let runtime = self.clone();
@@ -54,14 +95,10 @@ impl Runtime {
             _ => {
                 let store = self.store.clone();
                 tokio::task::spawn_blocking(move || {
-                    if op == "chart" {
-                        crate::charts::dispatch(&store, &body)
-                    } else if op == "link" {
+                    if op == "link" {
                         crate::links::make(&store, &body)
                     } else if op == "resolveLink" {
                         crate::links::resolve(&store, required(&body, "url")?)
-                    } else if op == "query" {
-                        query::run(&store, &body)
                     } else {
                         let mut out = store.files(&op, &body)?;
                         if op == "proposals" && body["root"].is_string() {
@@ -81,7 +118,26 @@ async fn respond(
 ) -> Result<()> {
     let mut envelope = timeout(Duration::from_secs(15), read(&mut stream)).await??;
     ensure!(envelope["v"] == VERSION, "Incompatible workspace version");
-    let response = match state.dispatch(envelope["body"].take()).await {
+    let body = envelope["body"].take();
+    let result = if matches!(
+        body["op"].as_str(),
+        Some("inspect" | "query" | "datasetExport" | "datasetCalculation" | "chart")
+    ) && !crate::pdf::has_pdf(&body)
+    {
+        // The CLI owns this one-request socket. Ctrl-C must stop the worker
+        // and discard any unfinished export even without a separate RPC.
+        let token = CancellationToken::new();
+        let future = state.analyze(body, token.clone());
+        tokio::pin!(future);
+        let mut byte = [0];
+        tokio::select! {
+            value=&mut future=>value,
+            _=stream.read(&mut byte)=>{token.cancel();let _=future.await;return Ok(())}
+        }
+    } else {
+        state.dispatch(body).await
+    };
+    let response = match result {
         Ok(data) => json!({"result":data}),
         Err(e) => json!({"error":format!("{e:#}")}),
     };

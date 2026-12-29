@@ -100,13 +100,15 @@ export function choices({ project, files }: ActionRequest): Choice[] {
   };
   const ids: Intent[] = project
     ? ["ask", "extract", "enrich", "summary", "view", "chart", "sql"]
-    : table
-      ? ["ask", "sql", "enrich", "transform", "compare", "chart"]
-      : kind === "pdf"
-        ? ["ask", "summarize", "extract", "ocr", "compare", "sql"]
-        : kind
-          ? ["ask", "summarize", "transform", "extract", "compare", "sql"]
-          : [];
+    : files[0]?.doc.meta.engine === "duckdb"
+      ? ["ask", "sql", "compare", "chart"]
+      : table
+        ? ["ask", "sql", "enrich", "transform", "compare", "chart"]
+        : kind === "pdf"
+          ? ["ask", "summarize", "extract", "ocr", "compare", "sql"]
+          : kind
+            ? ["ask", "summarize", "transform", "extract", "compare", "sql"]
+            : [];
   return ids.map((id) => ({ id, ...actions[id] }));
 }
 

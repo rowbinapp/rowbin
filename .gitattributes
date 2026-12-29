@@ -1,6 +1,7 @@
 * text=auto
 *.sh text eol=lf
 *.pdf binary
+*.parquet binary
 *.png binary
 *.icns binary
 *.gz binary

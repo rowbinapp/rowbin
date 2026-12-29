@@ -31,7 +31,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 // Version 4 adds revocable MCP grants and standalone chat.
 // Version 5 keeps stable document and chart references in sync with file operations.
 // Version 6 keeps templates local and rejects references to them from MCP.
-pub const VERSION: u32 = 6;
+// Version 7 opens datasets without transferring their bytes to the editor.
+// Version 8 adds revision-bound calculation evidence and record links.
+pub const VERSION: u32 = 8;
 pub const MAX_MESSAGE: usize = 128 * 1024 * 1024;
 
 #[cfg(unix)]

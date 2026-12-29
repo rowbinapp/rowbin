@@ -58,6 +58,11 @@ export class Workbench {
     this.linkedReview = undefined;
     this.notify();
   };
+  calculation?: import("./Calculation").CalculationRequest;
+  showCalculation = (request?: import("./Calculation").CalculationRequest) => {
+    this.calculation = request;
+    this.notify();
+  };
   chart?: ChartRequest;
   chartSerial = 0;
   openChart = (next?: ChartRequest) => {
@@ -74,6 +79,7 @@ export class Workbench {
   private waitForDialogs() {
     const busy = () =>
       this.actions ||
+      this.calculation ||
       this.chart ||
       this.question ||
       this.linkedReview ||
@@ -457,6 +463,11 @@ export class Workbench {
   save = (doc = this.active, as = false) =>
     this.run(async () => {
       if (!doc) return;
+      if (doc.meta.engine === "duckdb") {
+        if (!doc.editor?.exportDataset) throw Error("Wait for the dataset to finish loading.");
+        await doc.editor.exportDataset();
+        return;
+      }
       if (doc.meta.kind === "pdf") {
         if (!doc.editor?.exportPdf) throw Error("Wait for the PDF reader to open.");
         doc.editor.exportPdf();

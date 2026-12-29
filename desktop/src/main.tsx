@@ -2,6 +2,7 @@ import { shortcut } from "./platform";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./workspace.css";
+import { Calculation } from "./Calculation";
 import "./projects/projects.css";
 import {
   Activity,
@@ -40,7 +41,9 @@ const Preferences = lazy(() => import("./Preferences"));
 const VersionHistory = lazy(() => import("./VersionHistory"));
 const Actions = lazy(() => import("./Actions"));
 const AgentActivity = lazy(() => import("./AgentActivity"));
+const DatasetViewer = lazy(() => import("./editors/DatasetViewer"));
 const editors = {
+  parquet: DatasetViewer,
   pdf: lazy(() => import("./editors/PdfReader")),
   docx: DocumentEditor,
   xlsx: WorkbookEditor,
@@ -166,15 +169,19 @@ function Header() {
         <IconButton icon={Plus} label="Create file" onClick={fileMenu} />
       </div>
       <div className="header-buttons">
-        {wb.active?.meta.kind === "pdf" ? (
+        {wb.active?.meta.kind === "pdf" || wb.active?.meta.readOnly ? (
           <button
             type="button"
-            title={`Export PDF (${shortcut("S")})`}
+            title={
+              wb.active.meta.readOnly
+                ? `Export current view as CSV (${shortcut("S")})`
+                : `Export PDF (${shortcut("S")})`
+            }
             className="rb-btn"
             onClick={() => wb.save()}
           >
             <Download size={15} />
-            Export
+            {wb.active.meta.readOnly ? "Export CSV" : "Export"}
           </button>
         ) : (
           wb.active && (
@@ -241,7 +248,7 @@ function Header() {
   );
 }
 function FileView({ doc }: { doc: Session }) {
-  const Editor = editors[doc.meta.kind];
+  const Editor = doc.meta.engine === "duckdb" ? DatasetViewer : editors[doc.meta.kind];
   const active = doc === wb.active;
   return (
     <section
@@ -282,9 +289,11 @@ function FileView({ doc }: { doc: Session }) {
           <button className="rb-btn" type="button" onClick={() => wb.reload(doc)}>
             Reload
           </button>
-          <button className="rb-btn" type="button" onClick={() => wb.save(doc, true)}>
-            Save As…
-          </button>
+          {!doc.meta.readOnly && (
+            <button className="rb-btn" type="button" onClick={() => wb.save(doc, true)}>
+              Save As…
+            </button>
+          )}
         </div>
       )}
       <Boundary reset={() => wb.reload(doc)} key={doc.generation}>
@@ -296,6 +305,7 @@ function FileView({ doc }: { doc: Session }) {
             report={wb.report}
             inspect={() => wb.launch("sql")}
             ask={() => wb.launch("ask")}
+            calculation={wb.showCalculation}
             chart={() => wb.launch("chart")}
             change={(ops) => wb.change(doc, ops)}
           />
@@ -315,17 +325,19 @@ function StatusBar() {
             <bdi dir="ltr">{doc.path}</bdi>
           </span>
           <span className="status-item">
-            {doc.meta.kind === "pdf"
-              ? "Read-only"
-              : doc.meta.conflict
-                ? "Disk conflict"
-                : doc.dirty
-                  ? doc.written === doc.version
-                    ? "Local draft"
-                    : "Unsaved"
-                  : doc.meta.localVersion
-                    ? "Saved locally"
-                    : "Saved"}
+            {doc.meta.engine === "duckdb"
+              ? "DuckDB · Read-only"
+              : doc.meta.kind === "pdf"
+                ? "Read-only"
+                : doc.meta.conflict
+                  ? "Disk conflict"
+                  : doc.dirty
+                    ? doc.written === doc.version
+                      ? "Local draft"
+                      : "Unsaved"
+                    : doc.meta.localVersion
+                      ? "Saved locally"
+                      : "Saved"}
           </span>
         </>
       ) : (
@@ -432,6 +444,7 @@ function App() {
           </Suspense>
         </Boundary>
       )}
+      {wb.calculation && <Calculation wb={wb} request={wb.calculation} />}
       {wb.linkedReview && <Review item={wb.linkedReview} wb={wb} focused />}
       {wb.history && (
         <Boundary>

@@ -30,7 +30,7 @@ type Message = Record<string, unknown>;
 function request<T>(path: string, body: Message): Promise<T> {
   return new Promise((done, fail) => {
     const socket = createConnection({ path });
-    const data = Buffer.from(JSON.stringify({ v: 6, body }));
+    const data = Buffer.from(JSON.stringify({ v: 8, body }));
     const header = Buffer.alloc(4);
     header.writeUInt32BE(data.length);
     let buf = Buffer.alloc(0);
@@ -51,7 +51,7 @@ function request<T>(path: string, body: Message): Promise<T> {
 class Desktop {
   readonly cli = cli;
   home = mkdtempSync(join(testBase, "rowbin-ui-"));
-  socket = join(this.home, "workspace-v6.sock");
+  socket = join(this.home, "workspace-v8.sock");
   env = { ...process.env, ROWBIN_HOME: this.home };
   paths: string[] = [];
   saveTo = "";

@@ -361,7 +361,11 @@ fn read(
     stop: &CancellationToken,
 ) -> Result<(String, Vec<Passage>)> {
     proj.validate_path(path)?;
-    let doc = store.snapshot(path)?;
+    let doc = store.snapshot_with(path, stop)?;
+    // Dataset rows stay in the file. Do not duplicate them in workspace FTS.
+    if doc.dataset.is_some() {
+        return Ok((doc.rev, vec![]));
+    }
     ensure!(!doc.conflict, "Resolve the external change before indexing");
     ensure!(!doc.dirty, "Save the pending draft to update this project");
     let mut parts = vec![];

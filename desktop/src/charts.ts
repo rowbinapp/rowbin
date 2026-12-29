@@ -14,6 +14,8 @@ export type ChartSpec = {
   yTitle: string;
 };
 export type ChartSource = Partial<JobSource> & {
+  engine?: "duckdb" | "sqlite";
+  search?: string;
   name?: string;
   fileId?: string;
   header?: boolean;
@@ -37,6 +39,7 @@ export type ChartPreview = {
   columns: string[];
   numeric: string[];
   svg: string;
+  targets?: { height: number; paths: [number, number, string][] };
   data: {
     inputRows: number;
     labels: string[];

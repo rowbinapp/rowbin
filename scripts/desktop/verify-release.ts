@@ -44,9 +44,9 @@ const run = (...args: string[]) =>
     }),
   );
 try {
-  for (let i = 0; i < 120 && !existsSync(join(home, "workspace-v6.sock")); i++) await Bun.sleep(50);
-  assert(existsSync(join(home, "workspace-v6.sock")), "Bundled service did not start");
-  assert.equal(run("health").protocol, 6);
+  for (let i = 0; i < 120 && !existsSync(join(home, "workspace-v8.sock")); i++) await Bun.sleep(50);
+  assert(existsSync(join(home, "workspace-v8.sock")), "Bundled service did not start");
+  assert.equal(run("health").protocol, 8);
   assert.deepEqual(run("templates", "list"), []);
   const template = {
     name: "Monthly check",
@@ -104,6 +104,57 @@ try {
   const file = join(home, "Sales.csv");
   const initial = "Name,Amount\nA,6\nB,8\n";
   writeFileSync(file, initial);
+  const orders = join(home, "Orders.parquet");
+  copyFileSync(resolve("desktop/tests/fixtures/Orders.parquet"), orders);
+  const dataset = run("inspect", orders, "--limit", "2");
+  assert.equal(dataset.engine, "duckdb");
+  assert.equal(dataset.total, 12048);
+  assert.equal(dataset.rows.length, 2);
+  const revenue = run(
+    "dataset",
+    "calculation",
+    orders,
+    "--search",
+    "North",
+    "--sum",
+    "Revenue",
+    "--limit",
+    "1",
+  );
+  assert.deepEqual(revenue.counts, { included: 2409, review: 603, filtered: 9036 });
+  assert.equal(revenue.items.length, 1);
+  assert.deepEqual(
+    run("query", "select sum(Units) from data where Region = 'North'", "--file", orders).rows,
+    [[102384]],
+  );
+  const csv = join(home, "North's orders.csv");
+  assert.equal(
+    run("query", "SELECT Units FROM data WHERE Region='North'", "--file", orders, "--export", csv)
+      .exported,
+    3012,
+  );
+  assert.equal(readFileSync(csv, "utf8").trim().split("\n").length, 3013);
+  assert.deepEqual(
+    run("query", "SELECT count(*), sum(Units) FROM data", "--engine", "duckdb", "--file", csv).rows,
+    [[3012, 102384]],
+  );
+  const regions = join(home, "regions.tsv");
+  writeFileSync(regions, "code\tarea\nNorth\tNorth Coast\nEast\tEast Coast\n");
+  assert.deepEqual(
+    run(
+      "query",
+      "SELECT area, count(*) FROM data JOIN data2 ON Region=code GROUP BY area ORDER BY area",
+      "--file",
+      orders,
+      "--file",
+      regions,
+    ).rows,
+    [
+      ["East Coast", 3012],
+      ["North Coast", 3012],
+    ],
+  );
+  console.log("Packaged offline DuckDB, Parquet and streaming CSV export passed.");
   const bookmark = run("link", file, "--range", "A1:B3");
   assert.match(bookmark.appLink, /^rowbin:\/\/file\//);
   assert.equal(run("link", "--resolve", bookmark.appLink).range, "A1:B3");
@@ -166,7 +217,7 @@ try {
   assert.equal(run("chart", "list", "--status", "saved")[0].appLink, chart.appLink);
   const sample = run(
     "chart",
-    "preview",
+    "create",
     "--file",
     resolve("desktop/examples/Sales.csv"),
     "--x",
@@ -177,6 +228,23 @@ try {
     "sum",
   );
   assert.deepEqual(sample.data.series[0].values, [62750, 81700, 99000, 124400]);
+  const calculation = run(
+    "chart",
+    "calculation",
+    sample.id,
+    "--version",
+    "1",
+    "--category",
+    "Q1",
+    "--series",
+    "Revenue",
+  );
+  assert.equal(calculation.value, 62750);
+  assert.deepEqual(
+    calculation.items.map((row: { value: number }) => row.value),
+    [18400, 20750, 23600],
+  );
+  assert.equal(run("link", "--resolve", calculation.items[1].appLink).range, "B3");
   console.log("Packaged chart links, snapshots, refresh, PNG, SVG and quarterly example passed.");
   const versions = run("versions", "list", file);
   assert(versions.active);
@@ -261,6 +329,9 @@ try {
     String(pending.epoch),
   );
   assert.equal(decisions.reviewed, 4);
+  const payable = run("project", "calculation", id, "--view", "payable");
+  assert.equal(payable.value, 4);
+  assert.deepEqual(payable.counts, { included: 4, review: 0, filtered: 1 });
   assert.deepEqual(
     run(
       "project",

@@ -35,6 +35,25 @@ fn guess(s: &str) -> SqlValue {
     }
     SqlValue::Text(s.into())
 }
+pub(crate) fn normalize_headers(headers: &mut Vec<String>, n: usize) {
+    headers.resize(n, String::new());
+    let mut used = std::collections::HashSet::from(["_row".to_string()]);
+    let mut suffixes = std::collections::HashMap::new();
+    for (i, h) in headers.iter_mut().enumerate() {
+        let base = if h.trim().is_empty() {
+            format!("column_{}", i + 1)
+        } else {
+            h.trim().to_string()
+        };
+        let mut key = base.clone();
+        while !used.insert(key.to_lowercase()) {
+            let suffix = suffixes.entry(base.to_lowercase()).or_insert(2);
+            key = format!("{base}_{suffix}");
+            *suffix += 1;
+        }
+        *h = key;
+    }
+}
 fn load(
     db: &mut Connection,
     source: &Snapshot,
@@ -62,22 +81,7 @@ fn load(
         .len()
         .max(rows.iter().map(|r| r.len()).max().unwrap_or_default());
     ensure!(n > 0 && n <= 1000, "Select a range with 1 to 1,000 columns");
-    headers.resize(n, String::new());
-    let mut used = std::collections::HashSet::from(["_row".to_string()]);
-    for (i, h) in headers.iter_mut().enumerate() {
-        let base = if h.trim().is_empty() {
-            format!("column_{}", i + 1)
-        } else {
-            h.trim().to_string()
-        };
-        let mut key = base.clone();
-        let mut k = 2;
-        while !used.insert(key.to_lowercase()) {
-            key = format!("{base}_{k}");
-            k += 1;
-        }
-        *h = key;
-    }
+    normalize_headers(&mut headers, n);
     let columns = headers
         .iter()
         .map(|h| ident(h))
@@ -148,11 +152,6 @@ pub fn run_with(
     p: &Value,
     stop: &tokio_util::sync::CancellationToken,
 ) -> Result<Value> {
-    let sql = required(p, "sql")?;
-    ensure!(
-        sql.len() <= 32_768 && !sql.trim().trim_end_matches(';').contains(';'),
-        "Enter one SELECT statement"
-    );
     let sources = p["sources"]
         .as_array()
         .cloned()
@@ -160,6 +159,31 @@ pub fn run_with(
     ensure!(
         (1..=12).contains(&sources.len()),
         "Choose one to twelve sources"
+    );
+    let engine = p["engine"].as_str().unwrap_or("auto");
+    ensure!(
+        matches!(engine, "auto" | "duckdb" | "sqlite"),
+        "Unknown SQL engine"
+    );
+    let mut dataset = engine == "duckdb" || p["op"] == "datasetExport";
+    for f in &sources {
+        if dataset {
+            break;
+        }
+        let path = crate::store::request_path(f)?;
+        dataset = store.dataset(&path, formats::kind(&path)?, stop)?.is_some();
+    }
+    if dataset {
+        ensure!(
+            engine != "sqlite",
+            "This source needs DuckDB. Run the query again with automatic routing."
+        );
+        return crate::analytics::query(store, p, &sources, stop);
+    }
+    let sql = required(p, "sql")?;
+    ensure!(
+        sql.len() <= 32_768 && !sql.trim().trim_end_matches(';').contains(';'),
+        "Enter one SELECT statement"
     );
     let mut db = Connection::open_in_memory()?;
     db.execute_batch("PRAGMA temp_store=MEMORY; PRAGMA trusted_schema=OFF;")?;
@@ -181,6 +205,7 @@ pub fn run_with(
     };
     for (i, params) in sources.iter().enumerate() {
         let source = store.source(params)?;
+        ensure!(source.dataset.is_none(), "Source changed, retry this query");
         if let Some(revision) = params["revision"].as_str() {
             ensure!(revision == source.rev, "Source changed, retry this query")
         }
@@ -438,6 +463,6 @@ fn select(
     }
     let digest = crate::store::hash(&serde_json::to_vec(&(&columns, &rows))?);
     Ok(
-        json!({"columns":columns,"rows":rows,"sources":info,"truncated":truncated,"sql":sql,"resultHash":digest}),
+        json!({"engine":"sqlite","columns":columns,"rows":rows,"sources":info,"truncated":truncated,"sql":sql,"resultHash":digest}),
     )
 }
