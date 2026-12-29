@@ -29,7 +29,9 @@ jobs:
       matrix:
         os: [ubuntu-22.04, windows-2022]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 100
+    # An uncached Windows build can spend 100 minutes compiling DuckDB,
+    # the desktop app and installers before installation checks start.
+    timeout-minutes: ${{ matrix.os == 'windows-2022' && 150 || 100 }}
     env:
       CARGO_BUILD_JOBS: '2'
     steps:
