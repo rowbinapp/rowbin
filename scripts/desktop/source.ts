@@ -31,6 +31,13 @@ function copy(path: string) {
 try {
   for (const path of [
     "README.md",
+    "assets/readme/mac.svg",
+    "assets/readme/rust.svg",
+    "assets/readme/mcp.svg",
+    "assets/readme/license.svg",
+    "assets/readme/quarterly-sales.png",
+    "assets/readme/invoice-evidence.png",
+    "assets/readme/agent-review.png",
     "AGENTS.md",
     "LICENSE",
     ".gitattributes",

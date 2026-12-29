@@ -1,89 +1,322 @@
-# Rowbin desktop
+<div align="center">
+  <img src="src-tauri/icons/icon.png" width="112" height="112" alt="Sail, the Rowbin icon" />
+  <h1>Rowbin</h1>
+  <p><strong>A local workspace for documents, data, and AI&nbsp;agents.</strong></p>
+  <p>
+    <a href="#quick-start"><img src="assets/readme/mac.svg" alt="macOS 14+ on Apple Silicon" /></a>
+    <a href="#development"><img src="assets/readme/rust.svg" alt="Rust 1.97 or later" /></a>
+    <a href="#mcp-server"><img src="assets/readme/mcp.svg" alt="MCP server" /></a>
+    <a href="#license"><img src="assets/readme/license.svg" alt="MIT license" /></a>
+  </p>
+  <p>
+    <a href="#overview">Overview</a> ·
+    <a href="#quick-start">Quick start</a> ·
+    <a href="#features">Features</a> ·
+    <a href="#integrations">Integrations</a> ·
+    <a href="#development">Development</a> ·
+    <a href="#license">License</a>
+  </p>
+</div>
 
-Rowbin is a local workspace for documents and data on Apple Silicon Macs. A Rust
-service powers the desktop app, the `rowbin` CLI and an MCP server. Open DOCX, XLSX,
-Markdown, text, CSV and TSV, read PDFs with offline OCR, and turn folders into
-searchable projects. Review proposals against the source and choose when to
-replace an original.
+![Rowbin plotting quarterly revenue and cost from 12 monthly rows in Sales.csv](assets/readme/quarterly-sales.png)
 
-[Try the examples](desktop/Start%20here.md) · [License](LICENSE)
+## Overview
 
-## Build from this repository
+Rowbin brings a document editor, spreadsheets and SQL together on your Mac.
+Chart quarterly sales, trace a charge back to an invoice or search a scanned
+report. All three work offline.
 
-Use macOS 14 or later on Apple Silicon with Xcode Command Line Tools, Swift, CMake,
-Rust 1.97 or newer, Clippy, rustfmt and Bun. Run all commands from this checkout.
-The first build fetches checksum-pinned PDF and OCR dependencies. No other checkout,
-hosted API or model account is required.
+Work in the desktop app, run queries from the [CLI](#command-line) or
+[connect an agent](#mcp-server) to a folder you choose. When an agent proposes
+edits, compare them with the original and decide what to keep.
+
+## Quick start
+
+You'll need an **Apple Silicon Mac running macOS 14 or later**, Xcode Command
+Line Tools with Swift, CMake, Rust 1.97+ with Clippy and rustfmt, and Bun.
+The first build downloads dependencies and verifies the checksums of the PDF
+and OCR components.
 
 ```sh
+git clone https://github.com/rowbinapp/rowbin.git
+cd rowbin
 bun install --frozen-lockfile
-bun run dev
-```
-
-For the desktop bundle and CLI, run the following.
-
-```sh
 bun run build
 open release/Rowbin.app
-./release/rowbin --version
-./release/rowbin inspect release/Examples/Sales.csv
 ```
 
-The build writes the app, CLI, installer, examples and notices to `release/`.
-It verifies the installer payload without installing it. The app has an ad hoc
-signature. The installer is unsigned. Apple notarization is pending.
-Keep the portable CLI next to the app so it can locate the bundled OCR runtime.
+Choose **Continue offline**. You can try the examples without a model account.
+The build puts the app, CLI, sample files and installer in `release/`.
 
-## Connect an agent
+> **Local build** · The app is ad hoc signed and the installer is unsigned.
+> Neither is notarized. You can run the app directly without installing the package.
 
-Open **MCP access** in Rowbin, choose a folder, review permissions and register your
-client. For a client with a fixed folder root, the following starts a stdio server
-for the sample files.
+### Recreate the chart
+
+1. Open `release/Examples/Sales.csv`. The [sample data](desktop/examples/Sales.csv)
+   contains one row per month.
+2. Press **⌘J** and choose **Create chart**. Select **Column**, set **Category**
+   to **Quarter** and set **Aggregation** to **Sum**.
+3. Select **Revenue** and **Cost** under **Values**. Switch to **Data** to check
+   the totals. Q1 revenue is **62,750** (18,400 + 20,750 + 23,600).
+4. Choose **Save chart**. You can reopen the chart, preview a refresh when the
+   source changes, or export it as PNG or SVG.
+
+## Features
+
+### Find a number in its original document
+
+Choose **Home → New project** and select `release/Examples/Invoices`. Once
+indexing finishes, press **⌘K**, search for `printer paper` and select the
+match. Choose **Open source** to jump to line 7 of [Cedar.txt](desktop/examples/Invoices/Cedar.txt).
+The next line gives the invoice total of **$225**.
+
+![Source preview highlighting “Printer paper and envelopes” on line 7 of Cedar.txt in the Vendor invoices project](assets/readme/invoice-evidence.png)
+
+- **Build a register.** Each document gets a row. Add fields, check extracted
+  values against their source, and save filtered or grouped views. In the example
+  above, [Teams.csv](desktop/examples/Invoices/Teams.csv) maps invoices to teams.
+- **Reconcile invoices.** Review matches before calculating totals. Project SQL
+  uses reviewed field values and manual corrections. Export the register to
+  CSV, TSV or XLSX.
+- **Research scanned documents.** Run optical character recognition (OCR)
+  locally, search the text and return to the page to check a quote. Try the
+  [scanned PDF example](#search-a-scanned-pdf) without an AI provider.
+- **Reuse a workflow.** Put notes, checklists, views and charts on a project page.
+  Save repeated instructions as templates for contextual actions.
+
+### Supported files
+
+| Files | Desktop | Read-only SQL | Save or export |
+| --- | --- | --- | --- |
+| DOCX | Edit rich text | Paragraphs | DOCX |
+| XLSX | Edit worksheets | Sheet or range | XLSX |
+| CSV, TSV | Edit, filter and chart rows | Table or range | CSV or TSV |
+| Markdown | Edit and preview side by side | Lines | Markdown |
+| Plain text | Edit text | Lines | Text |
+| PDF | Read, search and run OCR | Pages with text and OCR metadata | Original or searchable PDF, text or Markdown |
+
+SQL runs on the selected data. Use `_row` to trace a result to its source row,
+paragraph, line or page. For documents, `content` holds the text.
+
+## Integrations
+
+An external agent can call Rowbin tools through the **Model Context Protocol
+(MCP)**. A **provider** runs AI actions you start inside Rowbin. You can use
+either connection independently, or leave both disconnected.
+
+### MCP server
+
+1. Open **MCP access → Share folder**. Select Codex, Claude Code or **Other MCP
+   client** and choose a folder. For a first run, share only `release/Examples`.
+2. Select any projects the client needs and check the permissions. Choose
+   **Review access**. For Codex or Claude Code, select **Install and verify**.
+   For other clients, select **Create connection** and copy the configuration.
+3. Ask the client to try the task below. Open **Agent Activity** with **⇧⌘J**
+   to see the calls, or go to **Review inbox** for pending decisions.
+
+> Inspect Sales.csv and calculate revenue by quarter. Show the SQL you used,
+> create a column chart for review and give me the Rowbin link to the draft.
+
+| Task | Example tools |
+| --- | --- |
+| Inspect a file or recognize scanned pages | `rowbin_inspect`, `rowbin_ocr` |
+| Calculate totals or propose new columns | `rowbin_query`, `rowbin_enrich` |
+| Propose an edit or a chart | `rowbin_propose`, `rowbin_create_chart` |
+| Locate and verify project evidence | `rowbin_project_search`, `rowbin_project_passage` |
+
+Available tools depend on the scope and permissions. For example, to enrich only
+a subset of rows, an agent can select `_row` with `rowbin_query` and `selectFor`,
+then pass the resulting `selectionId` to `rowbin_enrich`.
+
+<details>
+<summary>Configure a stdio server for one folder</summary>
+
+From the repository root, the following command starts a server for the example
+folder. It waits for an MCP client on standard input.
 
 ```sh
 ./release/rowbin mcp serve --root "$PWD/release/Examples"
 ```
 
-MCP tools use the `rowbin_` prefix. A `rowbin://` link opens a source, chart,
-review or activity entry in the same local profile. It grants no additional access.
-Local editing, SQL, search and OCR work offline. Check what a chosen agent or remote
-provider can receive before sharing a folder.
+For clients that read `mcpServers` JSON, replace both absolute paths below with
+your own. Keep the portable CLI beside `Rowbin.app` for PDF and OCR support.
 
-## Development and verification
+```json
+{
+  "mcpServers": {
+    "rowbin": {
+      "command": "/absolute/path/to/rowbin/release/rowbin",
+      "args": ["mcp", "serve", "--root", "/absolute/path/to/rowbin/release/Examples"]
+    }
+  }
+}
+```
 
-| Command | Purpose |
+This configuration fixes the root in the client. Use **MCP access** for a
+connection you can revoke from Rowbin.
+
+</details>
+
+### Review an agent's work
+
+Select text or cells and choose **⌘J → Ask → MCP client** to prepare a task.
+Check the task before pasting it into your client. The selection describes what
+to work on. The connection determines what the client can access.
+
+![Spring plan.md open in Rowbin with two edits awaiting review in Agent Activity](assets/readme/agent-review.png)
+
+In the example above, the agent proposed two edits to the
+[spring plan](desktop/examples/Spring%20plan.md). Choose **Review changes**
+to compare the proposed text with the original.
+Reject the proposal, keep a local version, save a copy or replace the original.
+A `rowbin://` link opens the relevant item in the same local profile without
+granting additional access.
+
+### Providers for in-app actions
+
+Choose **Connect AI** if you want to ask questions, extract fields or enrich a
+table inside Rowbin.
+
+| Connection | Examples |
 | --- | --- |
-| `bun run quality` | TypeScript, Biome, Rust formatting, sidecar and Clippy |
-| `bun run test` | Rust unit tests and desktop integration tests using isolated workspaces |
-| `bun run browsers:install` | Install the Playwright browsers for this checkout |
-| `bun run test:e2e` | Run WebKit and Chromium against the local Rust service |
-| `bun run desktop:smoke` | Exercise the native Mac window, menus, links and file handling in a test app |
-| `bun run desktop:opencode` | Check an installed OpenCode client against a local fixture |
-| `bun run desktop:source` | Package the source tree, tests and lockfiles in `release/` |
+| Installed CLI with its own sign-in | Codex, Claude Code, OpenCode |
+| Local model server | Ollama, LM Studio, vLLM |
+| Hosted API | OpenAI, Anthropic, Google Gemini, OpenRouter |
+| Custom endpoint | A compatible API you configure |
 
-The GUI smoke test uses a graphical session. Run it separately from the release
-build because both use the Tauri output directory. Additional registration checks
-run with `ROWBIN_CLIENT_TEST=1 bun run test` when Codex and Claude Code are installed.
-Only enable live provider tests deliberately. They can send data and consume quota.
+The [offline model catalog](crates/rowbin/catalog/README.md) helps you find
+models. A listing alone doesn't configure a connection or verify account access.
+
+## Command line
+
+Run these from the repository root after building. The CLI uses the same
+workspace as the desktop app.
+
+```sh
+./release/rowbin --version
+./release/rowbin inspect release/Examples/Sales.csv
+./release/rowbin query --file release/Examples/Sales.csv \
+  "SELECT Quarter, SUM(Revenue) AS revenue FROM data GROUP BY Quarter ORDER BY Quarter"
+```
+
+| Q1 | Q2 | Q3 | Q4 |
+| ---: | ---: | ---: | ---: |
+| 62,750 | 81,700 | 99,000 | 124,400 |
+
+<details>
+<summary>Create a chart and search invoices from the terminal</summary>
+
+```sh
+./release/rowbin chart create --file release/Examples/Sales.csv \
+  --type column --x Quarter --y Revenue --y Cost --aggregation sum \
+  --title "Revenue and cost by quarter"
+```
+
+If you already indexed the invoices in the app, skip `project create`.
+
+```sh
+./release/rowbin project create "Vendor invoices" --root "$PWD/release/Examples/Invoices" --wait
+./release/rowbin project search "printer paper"
+```
+
+Use `--json` for structured output in scripts. Run `./release/rowbin --help`
+to explore the other commands.
+
+</details>
+
+### Search a scanned PDF
+
+The [sample report](desktop/tests/fixtures/reader.pdf) mixes embedded text
+and scanned pages. Run OCR, then search for a number in the recognized text.
+
+```sh
+./release/rowbin ocr "release/Examples/Mixed report.pdf"
+./release/rowbin query --file "release/Examples/Mixed report.pdf" \
+  "SELECT _row, method FROM data WHERE content LIKE '%5842%'"
+```
+
+The match is on **page 2**. The `method` column shows `ocr`, so you know to
+check the number against the page image.
+
+## Privacy and architecture
+
+Editing, search, SQL, charts and OCR run locally. External clients and remote
+providers can receive data you share with them. Review the folder, project and
+permissions before connecting a client. By default, a connection created in
+**MCP access** allows reads and proposals. Rowbin asks for approval before
+the client edits a file directly, replaces an original or uses a model.
+
+```mermaid
+flowchart TB
+    App["Mac app"] --> Service["Local Rust service"]
+    CLI["rowbin CLI"] --> Service
+    Agent["MCP client"] --> MCP["Rowbin MCP server"] --> Service
+    Service --> Files["Files and local versions"]
+    Service --> Index["Project index and SQL"]
+    Service -.-> Provider["Optional AI provider"]
+```
+
+The Rust service checks access, revisions and approvals for all three clients.
+The default profile lives in `~/Library/Application Support/Rowbin`. For an
+isolated workspace, set `ROWBIN_HOME` to the same private directory (mode `0700`)
+in every participating process.
+
+## Development
+
+After installing dependencies, use `bun run dev` to launch the desktop app in
+development mode. The [short guide](desktop/Start%20here.md) and
+[example files](desktop/examples/) ship with this checkout.
+
+<details>
+<summary>Repository map and build notes</summary>
 
 | Directory | Contents |
 | --- | --- |
-| `crates/rowbin/` | Rust service, CLI, file handling, providers, projects and MCP |
-| `crates/transport/` | Local socket protocol and workspace location |
-| `src-tauri/` | Native Mac shell, file associations, icon and URL scheme |
-| `desktop/` | React editors, project views, integration tests and sample files |
-| `e2e/` | Browser fixtures, accessibility checks and Playwright tests |
-| `scripts/desktop/` | OCR runtime, packaging and release checks |
+| [crates/rowbin](crates/rowbin/) | Rust service, CLI, formats, projects, providers and MCP |
+| [crates/transport](crates/transport/) | Local socket protocol and profile location |
+| [src-tauri](src-tauri/) | Mac shell, file associations and URL handling |
+| [desktop](desktop/) | React editors, project views, integration tests and examples |
+| [e2e](e2e/) | Playwright fixtures, accessibility checks and browser tests |
+| [scripts/desktop](scripts/desktop/) | OCR runtime, source packaging and release checks |
 
-The default profile is `~/Library/Application Support/Rowbin`. For isolated testing,
-set `ROWBIN_HOME` to a private directory with mode 0700 in every participating process.
+The desktop build works on its own. If you maintain a separate local manual,
+set `ROWBIN_DOCS_DIR` to its absolute directory to include it beside the app.
 
-The **Sail** icon in `desktop/icon.svg` supplies the wordmark and favicon. After a
-change, run `bun run desktop:icons` to regenerate the macOS icons in `src-tauri/icons/`.
+The [Sail icon](desktop/icon.svg) supplies the app logo and favicon. Run
+`bun run desktop:icons` after changing it to regenerate the macOS icons.
 
-## Documentation
+</details>
 
-The independent `rowbin-docs` repository contains the desktop manual, competitive
-review and roadmap. If it is at `../../rowbin-docs` relative to this checkout,
-the build includes the manuals beside the app. Set `ROWBIN_DOCS_DIR` to use another
-location. The short guide and examples are part of this repository.
+<details>
+<summary>Verification commands</summary>
+
+| Command | Checks |
+| --- | --- |
+| `bun run quality` | TypeScript, Biome, Rust formatting, sidecar and Clippy |
+| `bun run test` | Rust unit tests and integration tests in isolated workspaces |
+| `bun run browsers:install` | Install the Playwright browsers |
+| `bun run test:e2e` | WebKit and Chromium against the local Rust service |
+| `bun run desktop:smoke` | Native window, menus, links and file handling |
+| `bun run desktop:opencode` | Installed OpenCode client with a local fixture |
+| `bun run desktop:source` | Package source, examples, README assets and tests |
+
+Run the native smoke test in a graphical session, separately from the release
+build. With Codex and Claude Code installed, `ROWBIN_CLIENT_TEST=1 bun run test`
+also checks client registration. Live provider tests are opt-in and can send data
+or consume quota.
+
+</details>
+
+### Contributing
+
+To report a problem, include the file type, macOS version, steps to reproduce
+and expected result. Use a small synthetic file and remove private paths or
+credentials. For code changes, add a regression test and run `bun run quality`
+and `bun run test`. For UI changes, also run `bun run test:e2e`.
+
+## License
+
+Rowbin is available under the [MIT License](LICENSE). The embedded model catalog
+has its [own license](crates/rowbin/catalog/LICENSE). Local builds include
+third-party notices in `release/Notices.txt`.

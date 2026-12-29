@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="103" height="26" role="img" aria-label="Rust 1.97 or later">
+  <rect x=".5" y=".5" width="102" height="25" rx="6" fill="#fff0e4" stroke="#efc3a4"/>
+  <path d="m14 9-4 4 4 4m7-8 4 4-4 4m-2-10-3 12" fill="none" stroke="#943909" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="32" y="17.3" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="12" fill="#943909">Rust 1.97+</text>
+</svg>
