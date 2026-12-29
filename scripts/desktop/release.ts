@@ -9,6 +9,32 @@ function versionOf(tag: string) {
   return tag.slice(1);
 }
 
+export function downloadNames(version: string) {
+  const prefix = `rowbin-${versionOf(`v${version}`)}`;
+  return {
+    mac: {
+      dmg: `${prefix}-arm64.dmg`,
+      pkg: `${prefix}-arm64.pkg`,
+      portable: `${prefix}-arm64-portable.zip`,
+      source: `${prefix}-source.tar.gz`,
+    },
+    linux: {
+      appimage: `${prefix}-linux-x64.appimage`,
+      deb: `${prefix}-linux-x64.deb`,
+    },
+    windows: {
+      portable: `${prefix}-windows-x64-portable.zip`,
+      setup: `${prefix}-windows-x64-setup.exe`,
+      msi: `${prefix}-windows-x64.msi`,
+    },
+  };
+}
+
+// Only the installer metadata needs a numeric version. Keep -rc.N on the app and downloads.
+export function wixVersion(version: string) {
+  return versionOf(`v${version}`).replace("-rc.", ".");
+}
+
 export function releaseMeta(tag: string, tags: string[]) {
   const version = versionOf(tag);
   const prerelease = version.includes("-");
@@ -47,6 +73,34 @@ export function labels(title: string) {
 }
 
 const text = (path: string) => readFileSync(path, "utf8");
+function verifyDownloads() {
+  const names = downloadNames(versionFiles("."));
+  const sums: string[] = [];
+  for (const [platform, assets] of [
+    ["macOS", names.mac],
+    ["Linux", names.linux],
+    ["Windows", names.windows],
+  ] as const) {
+    const files = Object.values(assets);
+    const actual = execFileSync("shasum", ["-a", "256", ...files], {
+      cwd: "downloads",
+      encoding: "utf8",
+    })
+      .trimEnd()
+      .split("\n");
+    // sha256sum --binary on the Windows and Linux runners uses a '*' marker.
+    const expected = text(`downloads/${platform}.sha256`)
+      .trimEnd()
+      .split(/\r?\n/)
+      .map((line) => line.replace(" *", "  "))
+      .sort();
+    if (actual.toSorted().join("\n") !== expected.join("\n"))
+      throw Error(`Invalid ${platform} downloads or checksums`);
+    sums.push(...actual);
+  }
+  writeFileSync("downloads/SHA256SUMS", `${sums.join("\n")}\n`);
+}
+
 const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8" }).trim();
 const ident = ["rowbin", "rowbin-desktop", "rowbin-transport"];
 
@@ -73,8 +127,9 @@ export function versionFiles(root: string, next?: string) {
     update(name, /^( {2}"version":\s*")([^"]+)"/gm);
   update("Cargo.toml", /(\[workspace\.package\][^[]*?\nversion\s*=\s*")([^"]+)"/g);
   let lock = read("Cargo.lock");
+  const newline = lock.includes("\r\n") ? "\r\n" : "\n";
   for (const name of ident) {
-    const prefix = `[[package]]\nname = "${name}"\nversion = "`;
+    const prefix = `[[package]]${newline}name = "${name}"${newline}version = "`;
     const from = `${prefix + version}"`;
     if (lock.split(from).length !== 2) throw Error(`Cargo.lock mismatch for ${name}`);
     lock = lock.replace(from, `${prefix + target}"`);
@@ -141,13 +196,17 @@ export function notes(tag: string, current: Compatibility, previous?: Compatibil
   lines.push(
     "## Install",
     "",
-    "Requires **macOS 14+ on Apple Silicon**. The package installs Rowbin in Applications and the CLI in `/usr/local/bin/rowbin`. For a portable copy, unzip the archive and keep the CLI beside Rowbin.app. Open Start here.md for examples.",
+    "**macOS 14+ on Apple Silicon** · Open the DMG and drag Rowbin.app to Applications. Choose the PKG to also install the CLI in `/usr/local/bin/rowbin`. For a portable copy, unzip the archive and keep the CLI beside Rowbin.app. Open Start here.md for examples.",
     "",
     "The app is ad hoc signed and the installer is unsigned. Neither is notarized. If macOS blocks the download, [build from source](https://github.com/rowbinapp/rowbin/blob/" +
       tag +
       "/README.md#quick-start).",
     "",
-    "Verify the three downloads alongside SHA256SUMS with `shasum -a 256 -c SHA256SUMS`.",
+    "**Linux x64** · Install the DEB or make the AppImage executable. Run the AppImage with `--cli` to use the bundled CLI.",
+    "",
+    "**Windows x64** · Choose the setup EXE for your account or the MSI for all users. Both are unsigned. For a portable copy, extract the entire Windows ZIP. Launch `rowbin-desktop.exe` for the app and `rowbin.exe` for the CLI. WebView2 is required.",
+    "",
+    "Compare your download with `SHA256SUMS` using `shasum -a 256`, `sha256sum` or PowerShell’s `Get-FileHash`.",
   );
   return lines.join("\n");
 }
@@ -155,6 +214,12 @@ export function notes(tag: string, current: Compatibility, previous?: Compatibil
 if (import.meta.main) {
   const [command, arg] = process.argv.slice(2);
   switch (command) {
+    case "checksums":
+      verifyDownloads();
+      break;
+    case "assets":
+      console.log(JSON.stringify(downloadNames(versionFiles("."))));
+      break;
     case "version":
       if (!arg) throw Error("Pass X.Y.Z or X.Y.Z-rc.N");
       console.log(versionFiles(".", arg));

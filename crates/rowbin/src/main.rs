@@ -498,24 +498,33 @@ fn open_app(file: &Path) -> Result<()> {
         "File does not exist"
     );
     let exe = std::env::current_exe()?;
-    let candidate = exe
-        .ancestors()
-        .find(|p| p.extension().is_some_and(|e| e == "app"));
-    let portable = exe.with_file_name("Rowbin.app");
-    let app = candidate
-        .or_else(|| portable.is_dir().then_some(portable.as_path()))
-        .unwrap_or_else(|| Path::new("/Applications/Rowbin.app"));
-    if app.exists() {
-        let status = std::process::Command::new("/usr/bin/open")
-            .arg("-a")
-            .arg(app)
-            .arg(file)
-            .status()?;
-        ensure!(status.success(), "Could not open Rowbin");
-    } else {
-        let gui = exe.with_file_name("rowbin-desktop");
-        ensure!(gui.exists(), "Install Rowbin.app first");
+    #[cfg(not(target_os = "macos"))]
+    {
+        let gui = exe.with_file_name(format!("rowbin-desktop{}", std::env::consts::EXE_SUFFIX));
+        ensure!(gui.is_file(), "Install Rowbin first");
         std::process::Command::new(gui).arg(file).spawn()?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let candidate = exe
+            .ancestors()
+            .find(|p| p.extension().is_some_and(|e| e == "app"));
+        let portable = exe.with_file_name("Rowbin.app");
+        let app = candidate
+            .or_else(|| portable.is_dir().then_some(portable.as_path()))
+            .unwrap_or_else(|| Path::new("/Applications/Rowbin.app"));
+        if app.exists() {
+            let status = std::process::Command::new("/usr/bin/open")
+                .arg("-a")
+                .arg(app)
+                .arg(file)
+                .status()?;
+            ensure!(status.success(), "Could not open Rowbin");
+        } else {
+            let gui = exe.with_file_name("rowbin-desktop");
+            ensure!(gui.exists(), "Install Rowbin.app first");
+            std::process::Command::new(gui).arg(file).spawn()?;
+        }
     }
     Ok(())
 }

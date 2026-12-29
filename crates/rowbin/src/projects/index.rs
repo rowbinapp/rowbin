@@ -6,7 +6,6 @@ use crate::formats::{self, sections, table};
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
-    os::unix::fs::MetadataExt,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -95,20 +94,37 @@ fn head_stamp(db: &Connection, path: &Path) -> Result<String> {
         [path.to_str().context("Expected UTF-8 path")?],|r|r.get(0))?)
 }
 fn file_stamp(path: &Path, extra: &str) -> Result<FileStamp> {
-    let f = path.symlink_metadata()?;
-    ensure!(f.is_file(), "Expected a regular file");
-    let identity = format!("{}:{}", f.dev(), f.ino());
-    let key = format!(
-        "{}:{}:{}:{}:{}:{}:{}",
-        identity,
-        f.len(),
-        f.mtime(),
-        f.mtime_nsec(),
-        f.ctime(),
-        f.ctime_nsec(),
-        extra
-    );
-    Ok(FileStamp { key, identity })
+    #[cfg(windows)]
+    {
+        let f = crate::windows::open(path, false)?;
+        let info = crate::windows::identity(&f)?;
+        let identity = format!("{}:{}", info.volume, info.index);
+        let key = format!(
+            "{identity}:{}:{}:{}:{extra}",
+            f.metadata()?.len(),
+            info.write,
+            info.change
+        );
+        Ok(FileStamp { key, identity })
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let f = path.symlink_metadata()?;
+        ensure!(f.is_file(), "Expected a regular file");
+        let identity = format!("{}:{}", f.dev(), f.ino());
+        let key = format!(
+            "{}:{}:{}:{}:{}:{}:{}",
+            identity,
+            f.len(),
+            f.mtime(),
+            f.mtime_nsec(),
+            f.ctime(),
+            f.ctime_nsec(),
+            extra
+        );
+        Ok(FileStamp { key, identity })
+    }
 }
 struct Source {
     path: PathBuf,

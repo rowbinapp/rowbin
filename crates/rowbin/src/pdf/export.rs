@@ -15,7 +15,6 @@ use std::{
     fmt::Write as _,
     fs::File,
     io::{BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write},
-    os::fd::AsFd,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -139,7 +138,7 @@ fn attach(
     Ok(())
 }
 pub(super) fn compose(p: &Value) -> Result<()> {
-    let source = File::from(std::io::stdin().as_fd().try_clone_to_owned()?);
+    let source = worker::input_file()?;
     ensure!(source.metadata()?.len() <= super::MAX_PDF, "PDF too large");
     let mut doc =
         IncrementalDocument::load_from(source).context("Cannot add text layers to this PDF")?;

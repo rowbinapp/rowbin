@@ -183,7 +183,7 @@ export default function PdfActions({
         {action === "ocr" && (
           <>
             <p>
-              Recognition runs on this Mac. Pages with embedded text use it first. Choose the
+              Recognition runs on this computer. Pages with embedded text use it first. Choose the
               languages in the document for better results.
             </p>
             <fieldset className="pdf-languages">

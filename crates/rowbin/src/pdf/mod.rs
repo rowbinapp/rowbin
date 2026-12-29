@@ -2,7 +2,7 @@
 //! No PDF bytes go through the whole-document draft or editor transport.
 mod ocr;
 pub mod worker;
-use crate::store::{Store, now, required};
+use crate::store::{FileStamp, Store, now, required};
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -10,10 +10,9 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, VecDeque},
-    fs::{File, Metadata},
+    fs::File,
     io::{Read, Seek},
     ops::RangeInclusive,
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     sync::{Arc, Condvar, LazyLock, Mutex},
     time::Duration,
@@ -48,27 +47,8 @@ pub struct Page {
     pub confidence: Option<f32>,
     map: [f32; 6],
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Stamp {
-    device: u64,
-    inode: u64,
-    length: u64,
-    modified: (i64, i64),
-    changed: (i64, i64),
-}
-impl From<Metadata> for Stamp {
-    fn from(m: Metadata) -> Self {
-        Self {
-            device: m.dev(),
-            inode: m.ino(),
-            length: m.len(),
-            modified: (m.mtime(), m.mtime_nsec()),
-            changed: (m.ctime(), m.ctime_nsec()),
-        }
-    }
-}
 struct MetadataEntry {
-    stamp: Stamp,
+    stamp: FileStamp,
     revision: String,
     book: Book,
 }
@@ -148,7 +128,7 @@ fn open_file(path: &Path) -> Result<File> {
 impl Document {
     pub fn open(store: &Store, path: &Path) -> Result<Self> {
         let mut file = open_file(path)?;
-        let stamp = Stamp::from(file.metadata()?);
+        let stamp = FileStamp::read(&file)?;
         let cached = BOOKS
             .lock()
             .unwrap()
@@ -191,7 +171,7 @@ impl Document {
     fn file(&self) -> Result<File> {
         let file = open_file(&self.path)?;
         ensure!(
-            Stamp::from(file.metadata()?) == self.info.stamp,
+            FileStamp::read(&file)? == self.info.stamp,
             "Conflict: PDF changed. Reopen it."
         );
         Ok(file)

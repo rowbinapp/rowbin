@@ -355,7 +355,7 @@ export function Access({ wb }: { wb: Workbench }) {
         </button>
       </div>
       <p>
-        Connect an agent to Rowbin on this Mac. You can revoke access even when the client is
+        Connect an agent to Rowbin on this computer. You can revoke access even when the client is
         offline.
       </p>
       {errorBox}

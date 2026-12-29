@@ -1,5 +1,5 @@
 //! Disposable analytical queries. The broker owns permissions, revisions,
-//! file descriptors and publication. Only the worker links queries to DuckDB.
+//! file handles and publication. Only the worker links queries to DuckDB.
 mod engine;
 mod input;
 mod plot;
@@ -11,7 +11,7 @@ use anyhow::{Context, Result, ensure};
 pub(crate) use input::Dataset;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{fs::File, os::fd::AsRawFd, path::Path, sync::Mutex};
+use std::{fs::File, path::Path, sync::Mutex};
 use tokio_util::sync::CancellationToken;
 pub use worker::main;
 pub(crate) const READ_ONLY: &str = "Datasets are read-only. Export a new CSV to work with a copy.";
@@ -31,7 +31,7 @@ struct CsvLayout {
 }
 #[derive(Serialize, Deserialize)]
 struct Source {
-    fd: i32,
+    slot: i32,
     csv: Option<CsvLayout>,
     schema: Option<Schema>,
 }
@@ -102,17 +102,13 @@ fn run(
             .find(|(key, _)| key == &s.rev && csv.is_some())
             .map(|(_, schema)| schema.clone());
         sources.push(Source {
-            fd: file.as_raw_fd(),
+            slot: worker::slot(&file, inputs.len()),
             csv,
             schema,
         });
         inputs.push(file);
     }
-    let mut fds: Vec<_> = inputs.iter().map(AsRawFd::as_raw_fd).collect();
-    if let Some(file) = export {
-        fds.push(file.as_raw_fd());
-    }
-    let mut out = worker::invoke(Request { sources, action }, fds, stop)?;
+    let mut out = worker::invoke(Request { sources, action }, &inputs, export, stop)?;
     for (i, s) in snapshots.iter().enumerate() {
         if let Some(d) = &s.dataset {
             d.verify(&s.path)?;
@@ -250,7 +246,7 @@ pub(crate) fn query(
     let action = Action::Query {
         projection,
         limit,
-        export: export.map(AsRawFd::as_raw_fd),
+        export: export.map(|file| worker::slot(file, snapshots.len())),
     };
     let mut out = run(&snapshots.iter().collect::<Vec<_>>(), action, export, stop)?;
     for (s, f) in snapshots.iter().zip(files) {

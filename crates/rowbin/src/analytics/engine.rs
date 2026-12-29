@@ -1,8 +1,9 @@
-//! The child only sees broker-opened descriptors. Trusted scan and export
+//! The child only sees broker-approved inputs. Trusted scan and export
 //! templates are separate from the user's SELECT.
 use super::{
     Action, Projection, Request, Schema, Source, View,
     sql::{self, ident, literal},
+    worker::slot_path,
 };
 use anyhow::{Context, Result, ensure};
 use duckdb::{
@@ -20,10 +21,6 @@ use std::{
 
 const WIDE_CSV_THRESHOLD: usize = 4096;
 const PAGE_COLUMNS: usize = 256;
-
-fn fd(n: i32) -> String {
-    format!("/dev/fd/{n}")
-}
 
 fn csv_input(path: &str) -> Result<File> {
     // On macOS opening /dev/fd/N duplicates the descriptor, including the
@@ -84,7 +81,7 @@ fn wide_types(file: &str, sep: u8, width: usize) -> Result<Vec<String>> {
 }
 
 fn bind(db: &Connection, alias: &str, source: Source) -> Result<Schema> {
-    let file = fd(source.fd);
+    let file = slot_path(source.slot);
     let (scan, schema, start) = if let Some(super::CsvLayout { sep, rows, width }) = source.csv {
         let delim = literal(&(sep as char).to_string());
         let options = format!(
@@ -169,12 +166,16 @@ fn bind(db: &Connection, alias: &str, source: Source) -> Result<Schema> {
 }
 
 pub(super) fn execute(req: Request) -> Result<Value> {
-    let mut paths: Vec<_> = req.sources.iter().map(|s| literal(&fd(s.fd))).collect();
+    let mut paths: Vec<_> = req
+        .sources
+        .iter()
+        .map(|s| literal(&slot_path(s.slot)))
+        .collect();
     if let Action::Query {
         export: Some(n), ..
     } = &req.action
     {
-        paths.push(literal(&fd(*n)));
+        paths.push(literal(&slot_path(*n)));
     }
     ensure!(
         (1..=12).contains(&req.sources.len()),
@@ -184,7 +185,7 @@ pub(super) fn execute(req: Request) -> Result<Value> {
         .csv
         .as_ref()
         .filter(|layout| layout.width > WIDE_CSV_THRESHOLD)
-        .map(|layout| (req.sources[0].fd, layout.sep));
+        .map(|layout| (req.sources[0].slot, layout.sep));
     // With ordered COPY, parallel sinks can buffer most of the result while
     // waiting for earlier batches. One writer streams in order at fixed cost.
     let exporting = matches!(
@@ -250,7 +251,7 @@ pub(super) fn execute(req: Request) -> Result<Value> {
             } else if let Some(n) = export {
                 let copy = format!(
                     "COPY ({query}) TO '{}' (FORMAT CSV, HEADER TRUE, USE_TMP_FILE false)",
-                    fd(n)
+                    slot_path(n)
                 );
                 let count = db.query_row(&copy, [], |r| r.get::<_, u64>(0))?;
                 json!({"exported":count})
@@ -453,13 +454,13 @@ fn export_wide_csv(
     let mut reader = csv::ReaderBuilder::new()
         .delimiter(sep)
         .flexible(true)
-        .from_reader(csv_input(&fd(input))?);
+        .from_reader(csv_input(&slot_path(input))?);
     let mut positions = vec![];
     let mut row = csv::ByteRecord::new();
     while reader.read_byte_record(&mut row)? {
         positions.push(row.position().context("Missing CSV row position")?.clone());
     }
-    let mut writer = csv::Writer::from_writer(File::options().write(true).open(fd(output))?);
+    let mut writer = csv::Writer::from_writer(File::options().write(true).open(slot_path(output))?);
     writer.write_record(&schema.columns)?;
     for id in &ids {
         let pos = id

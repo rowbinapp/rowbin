@@ -1,9 +1,11 @@
 use super::{Request, engine};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
+#[cfg(unix)]
+use std::os::{fd::AsRawFd, unix::process::CommandExt};
 use std::{
+    fs::File,
     io::{Read, Seek},
-    os::unix::process::CommandExt,
     process::{Command, Stdio},
     sync::{Condvar, Mutex},
     time::{Duration, Instant},
@@ -41,7 +43,57 @@ fn over_budget(_: u32) -> bool {
     false
 }
 
-pub(super) fn invoke(request: Request, fds: Vec<i32>, stop: &CancellationToken) -> Result<Value> {
+#[cfg(unix)]
+pub(super) fn slot(file: &File, _: usize) -> i32 {
+    file.as_raw_fd()
+}
+#[cfg(unix)]
+pub(super) fn slot_path(n: i32) -> String {
+    format!("/dev/fd/{n}")
+}
+
+// Windows has no /dev/fd. Give DuckDB only generated names in the worker's
+// private directory. Never reopen a user path to stage a source or an export.
+#[cfg(windows)]
+pub(super) fn slot(_: &File, index: usize) -> i32 {
+    index as i32
+}
+#[cfg(windows)]
+pub(super) fn slot_path(n: i32) -> String {
+    format!("slot-{n}.bin")
+}
+
+#[cfg(any(windows, test))]
+fn copy_slot(
+    mut from: &File,
+    mut to: &File,
+    stop: &CancellationToken,
+    start: Instant,
+) -> Result<()> {
+    use std::io::Write;
+    from.rewind()?;
+    let mut left = from.metadata()?.len();
+    let mut buf = vec![0; 256 * 1024];
+    while left > 0 {
+        ensure!(!stop.is_cancelled(), "Cancelled");
+        ensure!(
+            start.elapsed() < TIMEOUT,
+            "Dataset exceeded its time budget."
+        );
+        let chunk = left.min(buf.len() as u64) as usize;
+        from.read_exact(&mut buf[..chunk])?;
+        to.write_all(&buf[..chunk])?;
+        left -= chunk as u64;
+    }
+    Ok(())
+}
+
+pub(super) fn invoke(
+    request: Request,
+    inputs: &[File],
+    export: Option<&File>,
+    stop: &CancellationToken,
+) -> Result<Value> {
     let start = Instant::now();
     let mut active = POOL.0.lock().unwrap();
     while *active >= 2 {
@@ -75,9 +127,32 @@ pub(super) fn invoke(request: Request, fds: Vec<i32>, stop: &CancellationToken) 
         .stdin(input)
         .stdout(out.try_clone()?)
         .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        for key in ["TEMP", "TMP", "USERPROFILE"] {
+            cmd.env(key, temp.path());
+        }
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            cmd.env("SystemRoot", root);
+        }
+        for (source, file) in request.sources.iter().zip(inputs) {
+            let staged = File::create_new(temp.path().join(slot_path(source.slot)))?;
+            copy_slot(file, &staged, stop, start).context("Could not stage the dataset")?;
+        }
+        if let Some(file) = export {
+            File::create_new(temp.path().join(slot_path(slot(file, inputs.len()))))?;
+        }
+    }
+    #[cfg(unix)]
+    let fds: Vec<_> = inputs
+        .iter()
+        .chain(export)
+        .map(AsRawFd::as_raw_fd)
+        .collect();
     // SAFETY: the descriptors are held by the caller until the child exits.
     // Only async-signal-safe fcntl calls run between fork and exec. Inherit
     // exactly these files without changing CLOEXEC in the multithreaded parent.
+    #[cfg(unix)]
     unsafe {
         cmd.pre_exec(move || {
             for &fd in &fds {
@@ -89,6 +164,11 @@ pub(super) fn invoke(request: Request, fds: Vec<i32>, stop: &CancellationToken) 
         });
     }
     let mut child = cmd.spawn().context("Could not start the dataset worker")?;
+    #[cfg(windows)]
+    let _group = crate::windows::job(child.id()).inspect_err(|_| {
+        let _ = child.kill();
+        let _ = child.wait();
+    })?;
     loop {
         if let Some(status) = child.try_wait()? {
             ensure!(
@@ -118,7 +198,32 @@ pub(super) fn invoke(request: Request, fds: Vec<i32>, stop: &CancellationToken) 
     if let Some(error) = result["error"].as_str() {
         bail!("{error}");
     }
+    #[cfg(windows)]
+    if let Some(file) = export {
+        let path = temp.path().join(slot_path(slot(file, inputs.len())));
+        let staged = crate::windows::open(&path, false)?;
+        copy_slot(&staged, file, stop, start).context("Could not copy the dataset export")?;
+    }
     Ok(result["result"].take())
+}
+
+#[test]
+fn staged_copy_rewinds_and_obeys_cancellation() -> Result<()> {
+    use std::io::Write;
+    let mut source = tempfile::tempfile()?;
+    let mut dest = tempfile::tempfile()?;
+    let data = vec![42; 300_000];
+    source.write_all(&data)?;
+    let stop = CancellationToken::new();
+    copy_slot(&source, &dest, &stop, Instant::now())?;
+    dest.rewind()?;
+    let mut bytes = Vec::new();
+    dest.read_to_end(&mut bytes)?;
+    assert_eq!(bytes, data);
+    stop.cancel();
+    assert!(copy_slot(&source, &dest, &stop, Instant::now()).is_err());
+    assert_eq!(dest.metadata()?.len(), data.len() as u64);
+    Ok(())
 }
 
 pub fn main() -> Result<()> {

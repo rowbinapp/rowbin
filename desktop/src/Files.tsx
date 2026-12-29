@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { basename, type FileItem, type Kind, kindOf } from "./bridge";
+import { parentFolder, shortcut } from "./platform";
 import { ProjectHome, ProjectNavigation } from "./projects/Navigation";
 import { FileIcon, IconButton, kinds, names } from "./ui";
 import type { Workbench } from "./workbench";
@@ -60,7 +61,7 @@ export function SideBar({ wb }: { wb: Workbench }) {
           </button>
           <IconButton
             icon={Plus}
-            label="New file (⌘N)"
+            label={`New file (${shortcut("N")})`}
             onClick={() => {
               wb.menu = true;
               wb.notify();
@@ -92,11 +93,7 @@ export function SideBar({ wb }: { wb: Workbench }) {
               <IconButton
                 icon={ArrowUp}
                 label="Parent folder"
-                onClick={() =>
-                  wb.run(() =>
-                    wb.folder(wb.directory.slice(0, wb.directory.lastIndexOf("/")) || "/"),
-                  )
-                }
+                onClick={() => wb.run(() => wb.folder(parentFolder(wb.directory)))}
               />
               <IconButton
                 icon={X}
@@ -143,7 +140,7 @@ export function SideBar({ wb }: { wb: Workbench }) {
         </button>
         <button type="button" className="explorer-line" onClick={() => wb.configure("providers")}>
           <Settings2 size={16} />
-          Settings<kbd>⌘,</kbd>
+          Settings<kbd>{shortcut(",")}</kbd>
         </button>
       </footer>
     </aside>
@@ -174,11 +171,11 @@ export function Home({ wb }: { wb: Workbench }) {
         <div className="welcome-row">
           <div>
             <h1>Workspace</h1>
-            <p className="muted">Your projects, documents and data on this Mac.</p>
+            <p className="muted">Your projects, documents and data on this computer.</p>
           </div>
           <button type="button" className="rb-btn primary" onClick={wb.openFiles}>
             <FolderOpen size={16} />
-            Open file<kbd>⌘O</kbd>
+            Open file<kbd>{shortcut("O")}</kbd>
           </button>
         </div>
         <Welcome wb={wb} />
@@ -209,7 +206,7 @@ export function Home({ wb }: { wb: Workbench }) {
                   <span className="tag">Local version</span>
                 ) : null}
                 <small className="ellipsis" title={path}>
-                  <bdi dir="ltr">{path.slice(0, path.lastIndexOf("/"))}</bdi>
+                  <bdi dir="ltr">{parentFolder(path)}</bdi>
                 </small>
                 <ArrowUpRight size={15} />
               </button>
@@ -222,7 +219,7 @@ export function Home({ wb }: { wb: Workbench }) {
               <strong>Drop files here to open them</strong>
               <p className="muted">
                 Open PDFs, Word documents, workbooks, Markdown, text, CSV or Parquet. Scans are
-                recognized on this Mac.
+                recognized on this computer.
               </p>
             </div>
             <button type="button" className="rb-btn" onClick={() => wb.run(() => wb.folder())}>

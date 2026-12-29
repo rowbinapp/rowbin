@@ -16,7 +16,7 @@
     "format": "biome format --write desktop/src desktop/tests desktop/vite.config.ts scripts/desktop e2e playwright.config.ts",
     "release:version": "bun scripts/desktop/release.ts version",
     "release:assets": "bash scripts/desktop/release-assets.sh",
-    "release:test": "bun test ./scripts/desktop/release.test.ts",
+    "release:test": "bun test ./scripts/desktop/release.test.ts && bash scripts/desktop/publish.test.sh",
     "desktop:web": "vite --config desktop/vite.config.ts",
     "desktop:frontend": "vite build --config desktop/vite.config.ts",
     "desktop:dev": "bash scripts/desktop/develop.sh",

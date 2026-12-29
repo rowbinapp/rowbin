@@ -6,13 +6,10 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use rowbin_transport::{VERSION, home, read, socket, write};
 use serde_json::{Value, json};
-use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, sync::Arc, time::Duration};
-use tokio::{
-    io::AsyncReadExt,
-    net::{UnixListener, UnixStream},
-    sync::Semaphore,
-    time::timeout,
-};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+use std::{fs, path::PathBuf, sync::Arc, time::Duration};
+use tokio::{io::AsyncReadExt, sync::Semaphore, time::timeout};
 use tokio_util::sync::CancellationToken;
 
 impl Runtime {
@@ -115,7 +112,10 @@ impl Runtime {
         }
     }
 }
-async fn respond(mut stream: UnixStream, state: Runtime) -> Result<()> {
+async fn respond(
+    mut stream: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    state: Runtime,
+) -> Result<()> {
     let mut envelope = timeout(Duration::from_secs(15), read(&mut stream)).await??;
     ensure!(envelope["v"] == VERSION, "Incompatible workspace version");
     let body = envelope["body"].take();
@@ -168,9 +168,13 @@ pub async fn serve() -> Result<()> {
         fs::remove_file(&path)?;
     }
     let state = Runtime::new(Store::start(&dir)?);
-    let listener = UnixListener::bind(&path)?;
+    #[cfg(unix)]
+    let listener = tokio::net::UnixListener::bind(&path)?;
+    #[cfg(windows)]
+    let mut listener = rowbin_transport::Listener::bind(&path)?;
     let _cleanup = Cleanup(path.clone());
     state.indexer.watch(state.store.clone());
+    #[cfg(unix)]
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
     let pool = Arc::new(Semaphore::new(16));
     loop {

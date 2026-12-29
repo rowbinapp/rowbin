@@ -7,7 +7,6 @@ use serde_json::{Value, json};
 use std::{
     fs::File,
     io::{Read, Seek, Write},
-    os::{fd::AsFd, unix::process::CommandExt},
     path::PathBuf,
     process::Command,
     sync::{Condvar, Mutex},
@@ -48,18 +47,33 @@ pub(super) fn run_into(
     let _permit = Permit::take(stop)?;
     ensure!(!stop.is_cancelled(), "Cancelled");
     let mut error = tempfile::tempfile()?;
-    let mut child = Command::new(std::env::current_exe()?)
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+    let mut command = Command::new(std::env::current_exe()?);
+    command.env_clear();
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0).env("PATH", "/usr/bin:/bin");
+    }
+    #[cfg(windows)]
+    for key in ["SystemRoot", "TEMP", "TMP"] {
+        if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
+        }
+    }
+    let mut child = command
         .env("LANG", "en_US.UTF-8")
         .arg("pdf-worker")
         .arg(request.to_string())
-        .process_group(0)
         .stdin(file)
         .stdout(out.try_clone()?)
         .stderr(error.try_clone()?)
         .spawn()
         .context("Could not launch the PDF worker")?;
+    #[cfg(windows)]
+    let group = crate::windows::job(child.id()).inspect_err(|_| {
+        let _ = child.kill();
+        let _ = child.wait();
+    })?;
     let started = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {
@@ -76,6 +90,9 @@ pub(super) fn run_into(
         }
         if stop.is_cancelled() || started.elapsed() > Duration::from_secs(90) {
             // This child is the process group leader. Include its OCR subprocess.
+            #[cfg(windows)]
+            drop(group);
+            #[cfg(unix)]
             unsafe {
                 libc::kill(-(child.id() as i32), libc::SIGKILL);
             }
@@ -107,10 +124,49 @@ pub(super) fn invoke(file: File, request: Value, stop: &CancellationToken) -> Re
     }
     Ok(response["result"].take())
 }
+pub(super) fn input_file() -> Result<File> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsFd;
+        Ok(File::from(std::io::stdin().as_fd().try_clone_to_owned()?))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsHandle;
+        Ok(File::from(
+            std::io::stdin().as_handle().try_clone_to_owned()?,
+        ))
+    }
+}
+#[cfg(target_os = "macos")]
+const PDFIUM: &str = "Frameworks/libpdfium.dylib";
+#[cfg(target_os = "linux")]
+const PDFIUM: &str = "Frameworks/libpdfium.so";
+#[cfg(windows)]
+const PDFIUM: &str = "Frameworks/pdfium.dll";
+#[cfg(not(target_os = "macos"))]
+pub(super) fn assets() -> Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    let dir = exe.parent().context("Missing executable directory")?;
+    let mut paths = vec![dir.join("pdf-runtime")];
+    if let Some(parent) = dir.parent() {
+        paths.push(parent.join("lib/Rowbin/pdf-runtime"));
+        paths.push(parent.join("lib/rowbin-desktop/pdf-runtime"));
+        if parent.ends_with("target") {
+            paths.push(parent.join("pdf-runtime"));
+        }
+    }
+    paths
+        .into_iter()
+        .find(|p| p.join(PDFIUM).is_file())
+        .context("Bundled PDF runtime missing")
+}
+#[cfg(target_os = "macos")]
 pub(super) fn assets() -> Result<PathBuf> {
     assets_for(&std::env::current_exe()?)
 }
 
+#[cfg(target_os = "macos")]
 fn assets_for(exe: &std::path::Path) -> Result<PathBuf> {
     // macOS may report the installer's /usr/local/bin/rowbin symlink.
     // Resolve it before locating the frameworks in Rowbin.app.
@@ -146,15 +202,14 @@ pub fn main(request: &str) -> Result<()> {
 }
 fn run(request: &str) -> Result<Value> {
     let p: Value = serde_json::from_str(request)?;
-    let source = File::from(std::io::stdin().as_fd().try_clone_to_owned()?);
+    let source = input_file()?;
     ensure!(
         source.metadata()?.is_file() && source.metadata()?.len() <= super::MAX_PDF,
         "Invalid PDF input"
     );
     let root = assets()?;
     let pdfium = Pdfium::new(
-        Pdfium::bind_to_library(root.join("Frameworks/libpdfium.dylib"))
-            .context("Unable to load bundled PDFium")?,
+        Pdfium::bind_to_library(root.join(PDFIUM)).context("Unable to load bundled PDFium")?,
     );
     let doc = pdfium
         .load_pdf_from_reader(source, None)
@@ -369,6 +424,7 @@ fn recognize(page: &PdfPage, languages: &str, force: bool) -> Result<Page> {
     })
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn installed_cli_finds_pdf_runtime_through_symlink() -> Result<()> {
     use std::{fs, os::unix::fs::symlink};

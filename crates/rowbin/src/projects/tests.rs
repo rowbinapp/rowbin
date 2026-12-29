@@ -17,6 +17,7 @@ fn search_scope_and_revision() -> Result<()> {
         "item,price,region\nlime,3,Montreal\nМёд,42,Québec",
     )?;
     fs::write(root.join(".private.txt"), "Hidden")?;
+    #[cfg(unix)]
     std::os::unix::fs::symlink(root.join("document.md"), root.join("linked.md"))?;
     let store = Store::start(dir.path())?;
     let index = Indexer::default();

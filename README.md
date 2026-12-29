@@ -22,7 +22,7 @@
 
 ## Overview
 
-Rowbin brings a document editor, spreadsheets and SQL together on your Mac.
+Rowbin brings a document editor, spreadsheets and SQL together on your computer.
 Chart quarterly sales, trace a charge back to an invoice or search a scanned
 report. All three work offline.
 
@@ -32,16 +32,33 @@ edits, compare them with the original and decide what to keep.
 
 ## Quick start
 
-[Download the latest release](https://github.com/rowbinapp/rowbin/releases/latest)
-for **Apple Silicon running macOS 14 or later**. Choose the portable ZIP for
-the app, CLI and examples. Keep `rowbin` beside `Rowbin.app` and run the examples
-from the extracted folder without the `release/` prefix. The PKG installs
-`/Applications/Rowbin.app` and `/usr/local/bin/rowbin`.
+[Download the latest release](https://github.com/rowbinapp/rowbin/releases/latest).
+Version 0.7.0 was Mac-only. Starting with 0.8.0, choose a download for your system.
 
-Download the three versioned files and `SHA256SUMS` into one folder and run
-`shasum -a 256 -c SHA256SUMS` there to check them. The app is ad hoc signed,
-the installer is unsigned and neither is notarized. If macOS blocks the
-download, build from source.
+### macOS 14+ on Apple Silicon
+
+- Open the DMG and drag `Rowbin.app` to Applications.
+- Choose the PKG to install both `/Applications/Rowbin.app` and the CLI at `/usr/local/bin/rowbin`.
+- For the app, CLI and examples together, extract the portable ZIP. Keep `rowbin`
+  beside `Rowbin.app` and run the examples without the `release/` prefix.
+
+Compare the checksum of the file you download with `SHA256SUMS` using
+`shasum -a 256 filename`. The app is ad hoc signed. The DMG and PKG are
+unsigned. None are notarized. If macOS blocks the download, build from source.
+
+### Linux and Windows previews
+
+| System | Installer | Portable | CLI |
+| --- | --- | --- | --- |
+| Linux x64 | DEB for Debian-based distributions with WebKitGTK 4.1 | AppImage, mark executable first | `rowbin` or `./rowbin-0.8.0-linux-x64.appimage --cli` |
+| Windows x64 | Setup EXE for your account or MSI for all users | Extract the Windows ZIP and launch `rowbin-desktop.exe` | `rowbin.exe` beside the desktop executable |
+
+Windows builds are unsigned and require WebView2. Compare the download with
+`SHA256SUMS` using `Get-FileHash` on Windows or `sha256sum` on Linux.
+On both systems, use Ctrl in place of ⌘ in the examples. The CLI includes the
+MCP server and bundled PDF/OCR runtime. Use the system credential store for
+saved API keys. Linux requires a running Secret Service for this feature.
+The default profiles are `~/.local/share/rowbin` and `%LOCALAPPDATA%\Rowbin`.
 
 ### Build from source
 
@@ -59,7 +76,7 @@ open release/Rowbin.app
 ```
 
 Choose **Continue offline**. You can try the examples without a model account.
-The build puts the app, CLI, sample files and installer in `release/`.
+The build puts the app, CLI, sample files, DMG and PKG in `release/`.
 
 ### Recreate the chart
 
@@ -142,6 +159,10 @@ CSV/TSV files above 64 MiB, four million cells, 1,048,576 rows or 16,384 columns
 It runs offline in a local worker. SQLite still manages the workspace, search,
 drafts and versions, and handles queries on editable files and project registers.
 There is no database setup or migration.
+
+On Windows, each DuckDB request copies its inputs into a temporary folder
+and removes it when the request finishes. Leave space on the temporary drive
+for the inputs, any exported CSV and query scratch files.
 
 ## Integrations
 
@@ -432,6 +453,15 @@ and expected result. Use a small synthetic file and remove private paths or
 credentials. For code changes, add a regression test and run `bun run quality`
 and `bun run test`. For UI changes, also run `bun run test:e2e`.
 
+### Packaging Linux and Windows
+
+Use a native x64 checkout with Bun, Rust, CMake and the platform prerequisites
+in the [package workflow](.github/workflows/ports.yml). Windows requires
+Visual Studio C++ build tools and the VBScript feature for MSI packaging.
+Run `bun install --frozen-lockfile` and `bun scripts/desktop/port-build.ts`.
+Find the downloads in `target/port-downloads/`. The workflow installs the generated
+packages on disposable runners and verifies both installed and portable builds.
+
 ### Releasing
 
 Use Conventional Commit PR titles under 72 characters. Types are `feat`, `fix`,
@@ -444,7 +474,8 @@ labeled from their titles. Apply `security` manually when appropriate.
 1. Run `bun run release:version X.Y.Z` (or `X.Y.Z-rc.N`). Commit the manifest
    and lockfile changes together. Run `bun run quality` and `bun run test`.
 2. After merging to `main`, check the release labels and run **Desktop release**
-   manually for a packaging rehearsal. Manual runs only upload test artifacts.
+   manually for a packaging rehearsal. Manual runs upload test artifacts and
+   one `SHA256SUMS` covering all nine versioned downloads. They never publish.
    For a local rehearsal use a clean checkout, `bun run build` and
    `bun run release:assets`. Check `target/downloads/` and run
    `bun run desktop:smoke` separately in a graphical session.

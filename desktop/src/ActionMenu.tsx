@@ -80,7 +80,7 @@ export function choices({ project, files }: ActionRequest): Choice[] {
     },
     ocr: {
       title: "OCR",
-      description: "Recognize scanned pages on this Mac",
+      description: "Recognize scanned pages on this computer",
       icon: ScanText,
       prompt: "",
     },

@@ -1,19 +1,30 @@
 //! Private, local, length-framed RPC. Both the native window and CLI are clients.
-#![cfg(unix)]
+#[cfg(windows)]
+mod windows;
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+#[cfg(windows)]
+use windows::connect as open;
+#[cfg(windows)]
+pub use windows::{Listener, home};
+#[cfg(unix)]
+async fn open(path: &Path) -> std::io::Result<tokio::net::UnixStream> {
+    tokio::net::UnixStream::connect(path).await
+}
+
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::{
     env, fs,
-    os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::Duration,
 };
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::UnixStream,
-};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 // A v1 broker treats accepted edits as drafts and writes them to disk on
 // Save. A local-only save must never be handed to that broker.
@@ -25,6 +36,7 @@ use tokio::{
 pub const VERSION: u32 = 8;
 pub const MAX_MESSAGE: usize = 128 * 1024 * 1024;
 
+#[cfg(unix)]
 pub fn home() -> Result<PathBuf> {
     let path = match env::var_os("ROWBIN_HOME") {
         Some(dir) => std::path::absolute(dir)?,
@@ -49,6 +61,11 @@ pub fn home() -> Result<PathBuf> {
     Ok(path)
 }
 
+#[cfg(windows)]
+pub fn socket() -> Result<PathBuf> {
+    Ok(home()?.join(format!("workspace-v{VERSION}.sock")))
+}
+#[cfg(unix)]
 pub fn socket() -> Result<PathBuf> {
     let home = home()?;
     let name = format!("workspace-v{VERSION}.sock");
@@ -79,7 +96,7 @@ pub fn socket() -> Result<PathBuf> {
     Ok(short.join(name))
 }
 
-pub async fn read(socket: &mut UnixStream) -> Result<Value> {
+pub async fn read(socket: &mut (impl tokio::io::AsyncRead + Unpin)) -> Result<Value> {
     let n = socket.read_u32().await? as usize;
     ensure!(
         n <= MAX_MESSAGE,
@@ -89,7 +106,10 @@ pub async fn read(socket: &mut UnixStream) -> Result<Value> {
     socket.read_exact(&mut data).await?;
     Ok(serde_json::from_slice(&data)?)
 }
-pub async fn write(socket: &mut UnixStream, payload: &Value) -> Result<()> {
+pub async fn write(
+    socket: &mut (impl tokio::io::AsyncWrite + Unpin),
+    payload: &Value,
+) -> Result<()> {
     let data = serde_json::to_vec(payload)?;
     ensure!(
         data.len() <= MAX_MESSAGE,
@@ -100,9 +120,9 @@ pub async fn write(socket: &mut UnixStream, payload: &Value) -> Result<()> {
     Ok(())
 }
 
-async fn connect(cli: &Path) -> Result<UnixStream> {
+async fn connect(cli: &Path) -> Result<impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin> {
     let path = socket()?;
-    if let Ok(socket) = UnixStream::connect(&path).await {
+    if let Ok(socket) = open(&path).await {
         return Ok(socket);
     }
     // The service lock spans protocol versions. Don't ping the previous
@@ -115,9 +135,13 @@ async fn connect(cli: &Path) -> Result<UnixStream> {
             "An earlier Rowbin service is active. Close older Rowbin windows and clients, allow five minutes for the service to exit, then retry."
         );
     }
-    let mut child = Command::new(cli)
+    let mut command = Command::new(cli);
+    #[cfg(unix)]
+    command.process_group(0);
+    #[cfg(windows)]
+    command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    let mut child = command
         .arg("service")
-        .process_group(0)
         .current_dir(home()?)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -127,7 +151,7 @@ async fn connect(cli: &Path) -> Result<UnixStream> {
     // A concurrent launcher may have won the service lock.
     for _ in 0..180 {
         tokio::time::sleep(Duration::from_millis(35)).await;
-        if let Ok(socket) = UnixStream::connect(&path).await {
+        if let Ok(socket) = open(&path).await {
             std::thread::spawn(move || {
                 let _ = child.wait();
             });

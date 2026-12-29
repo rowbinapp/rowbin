@@ -8,7 +8,18 @@ use std::{env, path::Path, process::Command, time::Instant};
 
 const SQL: &str = "SELECT region, count(*) AS orders, sum(units) AS units FROM data GROUP BY region ORDER BY region";
 
-fn peak_mib(who: i32) -> Result<u64> {
+#[cfg(windows)]
+fn peak_mib(_: bool) -> Result<Option<u64>> {
+    // getrusage is Unix-only. Keep the timings without claiming an RSS value.
+    Ok(None)
+}
+#[cfg(unix)]
+fn peak_mib(children: bool) -> Result<Option<u64>> {
+    let who = if children {
+        libc::RUSAGE_CHILDREN
+    } else {
+        libc::RUSAGE_SELF
+    };
     let mut ru = std::mem::MaybeUninit::<libc::rusage>::uninit();
     // SAFETY: getrusage writes a complete rusage structure on success.
     let usage = unsafe {
@@ -23,7 +34,7 @@ fn peak_mib(who: i32) -> Result<u64> {
     } else {
         1024
     };
-    Ok(usage.ru_maxrss as u64 / scale)
+    Ok(Some(usage.ru_maxrss as u64 / scale))
 }
 fn measure(path: &Path, engine: &str, n: u64) -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -46,7 +57,7 @@ fn measure(path: &Path, engine: &str, n: u64) -> Result<()> {
     times.sort();
     let ext = path.extension().and_then(|s| s.to_str());
     let mut report = json!({"engine":engine,"rows":n,"file":ext,"first80_ms":open,"group_ms":times[1],
-        "main_peak_MiB":peak_mib(libc::RUSAGE_SELF)?,"worker_peak_MiB":peak_mib(libc::RUSAGE_CHILDREN)?});
+        "main_peak_MiB":peak_mib(false)?,"worker_peak_MiB":peak_mib(true)?});
     if engine == "duckdb" {
         let rt = tokio::runtime::Runtime::new()?;
         let service = rowbin::jobs::Runtime::new(store.clone());
@@ -61,8 +72,8 @@ fn measure(path: &Path, engine: &str, n: u64) -> Result<()> {
         ensure!(receipt["items"].as_array().unwrap().len() == 50 && receipt["hasMore"] == true);
         ensure!(receipt["value"].as_f64() == Some((n / 4 * 25) as f64));
         report["calculation_ms"] = json!(start.elapsed().as_millis());
-        report["worker_peak_MiB"] = json!(peak_mib(libc::RUSAGE_CHILDREN)?);
-        report["main_peak_MiB"] = json!(peak_mib(libc::RUSAGE_SELF)?);
+        report["worker_peak_MiB"] = json!(peak_mib(true)?);
+        report["main_peak_MiB"] = json!(peak_mib(false)?);
     }
     // Check that a full export stays ordered and readable well beyond the
     // preview and editable-file limits. Keep it outside the query measurements.

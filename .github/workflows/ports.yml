@@ -1,0 +1,132 @@
+name: Native desktop packages
+on:
+  workflow_dispatch:
+  workflow_call:
+  push:
+    branches-ignore: [main]
+    paths:
+      - .github/workflows/ports.yml
+      - scripts/desktop/port-build.ts
+      - scripts/desktop/release.ts
+      - scripts/desktop/verify-release.ts
+      - crates/rowbin/Cargo.toml
+      - crates/rowbin/src/analytics/**
+      - src-tauri/tauri.linux.conf.json
+      - src-tauri/tauri.windows.conf.json
+      - crates/**/windows.rs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ports-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    env:
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev libdbus-1-dev libfuse2 xvfb
+      - run: rustup toolchain install 1.99.0 --profile minimal
+      - run: rustup default 1.99.0
+      - run: bun install --frozen-lockfile
+      - uses: actions/cache/restore@v6
+        id: cache
+        with:
+          path: |
+            ~/.cargo/registry
+            target/release
+            target/pdf-build
+          key: ports-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'scripts/desktop/port-build.ts') }}-${{ github.sha }}
+          restore-keys: |
+            ports-${{ runner.os }}-
+      - run: bun scripts/desktop/port-build.ts
+      - uses: actions/cache/save@v6
+        if: ${{ !cancelled() && steps.cache.outputs.cache-hit != 'true' && hashFiles('target/release/.fingerprint/*/lib-*.json') != '' }}
+        with:
+          path: |
+            ~/.cargo/registry
+            target/release
+            target/pdf-build
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - if: runner.os == 'Linux'
+        name: Install and verify Debian package and AppImage
+        run: |
+          set -euo pipefail
+          deb=(target/port-downloads/*.deb)
+          image=(target/port-downloads/*.appimage)
+          chmod +x "${image[0]}"
+          sudo dpkg -i "${deb[0]}"
+          sudo dpkg -i "${deb[0]}"
+          dbus-run-session -- xvfb-run -a bun scripts/desktop/verify-release.ts /usr/bin/rowbin
+          sudo dpkg -r "$(dpkg-deb -f "${deb[0]}" Package)"
+          test ! -e /usr/bin/rowbin
+          "${image[0]}" --appimage-extract >/dev/null
+          dbus-run-session -- xvfb-run -a bun scripts/desktop/verify-release.ts squashfs-root/usr/bin/rowbin
+          "${image[0]}" --cli --version
+      - if: runner.os == 'Windows'
+        name: Install and verify Windows MSI, setup EXE and portable ZIP
+        shell: pwsh
+        run: |
+          function Invoke-Installer($file, $arguments) {
+            $proc = Start-Process -FilePath $file -ArgumentList $arguments -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { throw "$file $arguments failed with exit code $($proc.ExitCode)" }
+          }
+          function Test-Rowbin($folder) {
+            bun scripts/desktop/verify-release.ts "$folder/rowbin.exe"
+            if ($LASTEXITCODE) { throw "Verification failed in $folder" }
+          }
+          function Assert-Uninstalled($folder) {
+            if ((Test-Path "$folder/rowbin.exe") -or (Test-Path "$folder/rowbin-desktop.exe")) {
+              throw "Rowbin is still installed in $folder"
+            }
+          }
+
+          $msi = (Get-Item target/port-downloads/*.msi).FullName
+          $machine = Join-Path $env:ProgramFiles "Rowbin"
+          Assert-Uninstalled $machine
+          Invoke-Installer msiexec.exe "/i `"$msi`" /qn /norestart"
+          Test-Rowbin $machine
+          Invoke-Installer msiexec.exe "/i `"$msi`" /qn /norestart REINSTALL=ALL REINSTALLMODE=amus"
+          Test-Rowbin $machine
+          Invoke-Installer msiexec.exe "/x `"$msi`" /qn /norestart"
+          Assert-Uninstalled $machine
+
+          $setup = (Get-Item target/port-downloads/*-setup.exe).FullName
+          $dest = Join-Path $env:RUNNER_TEMP "Installed Rowbin"
+          foreach ($pass in 1,2) {
+            Invoke-Installer $setup "/S /D=$dest"
+            Test-Rowbin $dest
+          }
+          Invoke-Installer "$dest/uninstall.exe" "/S"
+          Assert-Uninstalled $dest
+          Expand-Archive target/port-downloads/*.zip -DestinationPath target/unpacked
+          Test-Rowbin target/unpacked
+      - name: Checksum native downloads
+        shell: bash
+        working-directory: target/port-downloads
+        run: |
+          sha256sum --binary rowbin-* > "$RUNNER_OS.sha256"
+          sha256sum -c "$RUNNER_OS.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ runner.os }}-x64
+          path: target/port-downloads/
+          if-no-files-found: error
+          retention-days: 5

@@ -223,7 +223,7 @@ function ChartLibrary({ wb }: { wb: Workbench }) {
           )
         )}
         <p className="muted">
-          Charts stay on this Mac. Each keeps its last saved result until you refresh it.
+          Charts stay on this computer. Each keeps its last saved result until you refresh it.
         </p>
       </div>
     </Modal>

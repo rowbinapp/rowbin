@@ -3,6 +3,12 @@ use crate::providers;
 use std::{process::Output, time::Duration};
 
 fn config(g: &Value) -> Result<Value> {
+    #[cfg(target_os = "linux")]
+    if let Some(app) = std::env::var_os("APPIMAGE") {
+        let app = Path::new(&app);
+        ensure!(app.is_absolute() && app.is_file(), "Missing AppImage");
+        return Ok(json!({"command":app,"args":["--cli","mcp","serve","--share",g["id"]]}));
+    }
     let exe = std::env::current_exe()?;
     Ok(json!({"command":exe,"args":["mcp","serve","--share",g["id"]]}))
 }

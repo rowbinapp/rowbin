@@ -13,12 +13,10 @@ fi
 bun scripts/desktop/release.ts meta "$TAG" > release-meta
 previous=$(sed -n 's/^previous=//p' release-meta)
 latest=$(sed -n 's/^latest=//p' release-meta)
-version=${TAG#v}
-files=("Rowbin-$version-arm64.pkg" "Rowbin-$version-arm64-portable.zip" "Rowbin-$version-source.tar.gz")
-(
-  cd downloads
-  shasum -a 256 "${files[@]}" | cmp - SHA256SUMS
-)
+# Only publish filenames verified against this version's platform manifests.
+bun scripts/desktop/release.ts checksums
+files=()
+while read -r _ file; do files+=("$file"); done < downloads/SHA256SUMS
 marker="<!-- rowbin-release $(git rev-parse HEAD) -->"
 if draft=$(gh release view "$TAG" --json isDraft,body); then
   # Only resume an unfinished draft made by this workflow for this exact revision.

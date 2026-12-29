@@ -37,7 +37,14 @@ function record(dir: string, label: string) {
 const rust = JSON.parse(
   execFileSync(
     "cargo",
-    ["metadata", "--format-version", "1", "--filter-platform", "aarch64-apple-darwin", "--locked"],
+    [
+      "metadata",
+      "--format-version",
+      "1",
+      "--filter-platform",
+      process.argv[3] ?? "aarch64-apple-darwin",
+      "--locked",
+    ],
     { cwd: root, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
   ),
 ) as {

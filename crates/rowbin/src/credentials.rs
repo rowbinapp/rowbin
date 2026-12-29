@@ -4,7 +4,6 @@ use crate::store::{hash, required};
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 
-#[cfg(target_os = "macos")]
 fn credential(profile: &Value) -> Result<keyring::Entry> {
     let (kind, name) = match profile["id"].as_str() {
         Some(id) => ("provider", id),
@@ -23,14 +22,9 @@ pub fn read(profile: &Value) -> Result<Option<String>> {
     if profile["keySet"] != true {
         return Ok(None);
     }
-    #[cfg(target_os = "macos")]
-    return Ok(Some(
-        credential(profile)?
-            .get_password()
-            .context("Could not read the connection token from Keychain")?,
-    ));
-    #[cfg(not(target_os = "macos"))]
-    anyhow::bail!("Keychain support currently requires macOS")
+    Ok(Some(credential(profile)?.get_password().context(
+        "Could not read the connection token from the system credential store",
+    )?))
 }
 
 pub fn store(profile: &Value, token: &str) -> Result<()> {
@@ -38,7 +32,6 @@ pub fn store(profile: &Value, token: &str) -> Result<()> {
         token.len() <= 16384 && !token.contains(['\r', '\n', '\0']),
         "Enter one single-line token"
     );
-    #[cfg(target_os = "macos")]
     {
         if token.is_empty() {
             match credential(profile)?.delete_credential() {
@@ -50,6 +43,4 @@ pub fn store(profile: &Value, token: &str) -> Result<()> {
         }
         Ok(())
     }
-    #[cfg(not(target_os = "macos"))]
-    anyhow::bail!("Keychain support currently requires macOS")
 }

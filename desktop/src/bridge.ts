@@ -286,9 +286,7 @@ export const formats: Record<Kind, string[]> = {
   txt: ["txt"],
   csv: ["csv", "tsv"],
 };
-export function basename(path: string) {
-  return path.split("/").pop() || path;
-}
+export { fileName as basename } from "./platform";
 export function kindOf(path: string): Kind {
   const extension = path.toLowerCase().split(".").pop() ?? "";
   return (Object.keys(formats) as Kind[]).find((k) => formats[k].includes(extension)) ?? "txt";

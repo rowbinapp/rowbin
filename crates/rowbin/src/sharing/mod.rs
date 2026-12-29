@@ -11,7 +11,7 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::params;
 use serde_json::{Value, json};
-use std::{os::unix::fs::MetadataExt, path::Path};
+use std::path::Path;
 
 const DEFAULTS: &[(&str, &str)] = &[
     ("read", "allow"),
@@ -46,8 +46,17 @@ fn identity(root: &Path) -> Result<Value> {
             && root.canonicalize()? == root,
         "Select an existing folder below the filesystem root"
     );
-    let m = root.metadata()?;
-    Ok(json!([m.dev(), m.ino()]))
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let m = root.metadata()?;
+        Ok(json!([m.dev(), m.ino()]))
+    }
+    #[cfg(windows)]
+    {
+        let info = crate::windows::identity(&crate::windows::open(root, true)?)?;
+        Ok(json!([info.volume, info.index]))
+    }
 }
 fn stored(db: &Store, id: &str) -> Result<Value> {
     let raw: String = db
@@ -294,7 +303,7 @@ fn tools(g: &Value) -> Vec<rmcp::model::Tool> {
  tool("rowbin_version_pin","Pin or unpin an existing version.",json!({"path":s,"version":s,"pinned":b}),&["path","version","pinned"]),
  tool("rowbin_duplicate","Save a copy to a new relative path in the same format.",json!({"path":s,"revision":s,"to":s}),&["path","revision","to"]),
  tool("rowbin_move","Move or rename a document with its history. Destination must be unused.",json!({"path":s,"revision":s,"to":s}),&["path","revision","to"]),
- tool("rowbin_trash","Send a supported file to macOS Trash.",f,&["path","revision"]),
+ tool("rowbin_trash","Send a supported file to the system Trash.",f,&["path","revision"]),
  tool("rowbin_command","Run a specifically shared named command.",json!({"name":s,"args":{"type":"array","items":s}}),&["name"]),
  tool("rowbin_tool","Call a specifically shared external MCP server.",json!({"server":s,"tool":s,"arguments":{"type":"object"}}),&["server","tool"]),
  ]);

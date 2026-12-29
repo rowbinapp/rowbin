@@ -2,39 +2,17 @@
 //! Cache only layout and revision metadata. A page turn shouldn't hash a GB again.
 use crate::{
     formats::{self, table},
-    store::{Snapshot, open_regular},
+    store::{FileStamp, Snapshot, open_regular},
 };
 use anyhow::{Result, ensure};
 use sha2::{Digest, Sha256};
 use std::{
-    fs::{File, Metadata},
+    fs::File,
     io::{BufWriter, Read, Seek, Write},
-    os::unix::fs::{FileExt, MetadataExt},
     path::Path,
     sync::Mutex,
 };
 use tokio_util::sync::CancellationToken;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Identity {
-    dev: u64,
-    ino: u64,
-    size: u64,
-    modified: (i64, i64),
-    changed: (i64, i64),
-}
-
-impl From<Metadata> for Identity {
-    fn from(m: Metadata) -> Self {
-        Self {
-            dev: m.dev(),
-            ino: m.ino(),
-            size: m.len(),
-            modified: (m.mtime(), m.mtime_nsec()),
-            changed: (m.ctime(), m.ctime_nsec()),
-        }
-    }
-}
 
 #[derive(Clone, Copy, Default)]
 struct Grid {
@@ -116,7 +94,7 @@ fn scan(
 
 #[derive(Clone)]
 struct Profile {
-    id: Identity,
+    id: FileStamp,
     csv: bool,
     revision: String,
     grid: Grid,
@@ -138,8 +116,8 @@ impl Dataset {
         if !force && csv && (!path.try_exists()? || path.symlink_metadata()?.len() < 16_384) {
             return Ok(None);
         }
-        let file = open_regular(path)?;
-        let id = Identity::from(file.metadata()?);
+        let mut file = open_regular(path)?;
+        let id = FileStamp::read(&file)?;
         let existing = RECENT
             .lock()
             .unwrap()
@@ -155,19 +133,17 @@ impl Dataset {
                 let mut hash = Sha256::new();
                 let mut pos = 0;
                 let mut buf = vec![0; 256 * 1024];
-                while pos < id.size {
+                while pos < id.length {
                     ensure!(!stop.is_cancelled(), "Cancelled");
-                    let n = file.read_at(&mut buf, pos)?;
+                    let n = file.read(&mut buf)?;
                     ensure!(n > 0, "Dataset changed. Reopen it.");
                     hash.update(&buf[..n]);
                     pos += n as u64;
                 }
+                file.rewind()?;
                 (format!("{:x}", hash.finalize()), Grid::default())
             };
-            ensure!(
-                Identity::from(file.metadata()?) == id,
-                "Dataset changed. Reopen it."
-            );
+            ensure!(FileStamp::read(&file)? == id, "Dataset changed. Reopen it.");
             let p = Profile {
                 id,
                 csv,
@@ -183,7 +159,7 @@ impl Dataset {
         };
         if !force
             && csv
-            && id.size <= formats::MAX_FILE as u64
+            && id.length <= formats::MAX_FILE as u64
             && table::fits_grid(profile.grid.rows, profile.grid.width)
         {
             return Ok(None);
@@ -194,12 +170,12 @@ impl Dataset {
         &self.profile.revision
     }
     pub fn size(&self) -> u64 {
-        self.profile.id.size
+        self.profile.id.length
     }
     pub fn verify(&self, path: &Path) -> Result<()> {
         ensure!(
-            Identity::from(self.file.metadata()?) == self.profile.id
-                && Identity::from(open_regular(path)?.metadata()?) == self.profile.id,
+            FileStamp::read(&self.file)? == self.profile.id
+                && FileStamp::read(&open_regular(path)?)? == self.profile.id,
             "Dataset changed. Reopen it."
         );
         Ok(())

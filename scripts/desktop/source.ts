@@ -3,21 +3,21 @@
 import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { downloadNames, versionFiles } from "./release";
 
 const project = resolve(import.meta.dir, "../..");
-const version = JSON.parse(
-  readFileSync(join(project, "src-tauri/tauri.conf.json"), "utf8"),
-).version;
-const name = `Rowbin-${version}-source`;
-const output = join(project, "release", `${name}.tar.gz`);
+const { source } = downloadNames(versionFiles(project)).mac;
+const name = source.slice(0, -".tar.gz".length);
+const output = join(project, "release", source);
 mkdirSync(dirname(output), { recursive: true });
 mkdirSync(join(project, "target"), { recursive: true });
 const temp = mkdtempSync(join(project, "target", "source-"));
@@ -32,6 +32,7 @@ try {
   for (const path of [
     ".github/release.yml",
     ".github/pull_request_template.md",
+    ".github/workflows/ports.yml",
     ".github/workflows/release.yml",
     ".github/workflows/release-labels.yml",
     ".github/workflows/pull-request.yml",
@@ -65,6 +66,8 @@ try {
     "src-tauri/Cargo.toml",
     "src-tauri/build.rs",
     "src-tauri/tauri.conf.json",
+    "src-tauri/tauri.windows.conf.json",
+    "src-tauri/tauri.linux.conf.json",
     ...["Cedar.txt", "Harbor.md", "Linden.txt", "Willow.md", "Teams.csv"].map((name) =>
       join("desktop/examples/Invoices", name),
     ),
@@ -94,7 +97,7 @@ try {
     })) {
       if (
         item.isFile() &&
-        /\.(?:ts|tsx|css|rs|json|swift|sh|sha256|png|icns|pdf|parquet)$/.test(item.name)
+        /\.(?:ts|tsx|css|rs|json|swift|sh|sha256|png|icns|ico|pdf|parquet)$/.test(item.name)
       )
         copy(join(item.parentPath, item.name).slice(project.length + 1));
     }
@@ -111,7 +114,7 @@ try {
       "--gname",
       "wheel",
       "-czf",
-      output,
+      join(temp, source),
       "-C",
       temp,
       name,
@@ -121,9 +124,15 @@ try {
     },
   );
   writeFileSync(
-    `${output}.sha256`,
-    execFileSync("shasum", ["-a", "256", `${name}.tar.gz`], { cwd: dirname(output) }),
+    join(temp, `${source}.sha256`),
+    execFileSync("shasum", ["-a", "256", source], { cwd: temp }),
   );
+  // Move previous outputs aside so a case-insensitive volume uses the new spelling.
+  for (const file of [source, `${source}.sha256`]) {
+    const dest = join(project, "release", file);
+    if (existsSync(dest)) renameSync(dest, join(temp, `previous-${file}`));
+    renameSync(join(temp, file), dest);
+  }
   console.log(`Desktop source archive written to ${output}`);
 } finally {
   rmSync(temp, { recursive: true, force: true });

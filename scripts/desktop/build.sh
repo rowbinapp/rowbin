@@ -8,6 +8,9 @@ if [[ "$triple" != "aarch64-apple-darwin" ]]; then
   exit 1
 fi
 version=$(plutil -extract version raw -o - src-tauri/tauri.conf.json)
+names=$(bun scripts/desktop/release.ts assets)
+pkg=$(plutil -extract mac.pkg raw -o - - <<< "$names")
+dmg=$(plutil -extract mac.dmg raw -o - - <<< "$names")
 mkdir -p release target
 bash scripts/desktop/sidecar.sh release
 bunx --no-install tauri build --bundles app --no-sign
@@ -44,7 +47,6 @@ cat > "$stage/Distribution" <<XML
   <pkg-ref id="app.rowbin.desktop.local" version="$version">Rowbin.pkg</pkg-ref>
 </installer-gui-script>
 XML
-pkg="Rowbin-$version-arm64.pkg"
 productbuild --distribution "$stage/Distribution" --package-path "$stage" "$stage/$pkg"
 # Validate the package payload before marking it ready for local use.
 pkgutil --expand-full "$stage/$pkg" "$stage/check"
@@ -53,11 +55,33 @@ codesign --verify --deep --strict "$check/Applications/Rowbin.app"
 test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw -o - "$check/Applications/Rowbin.app/Contents/Info.plist")" = rowbin
 bun scripts/desktop/verify-release.ts "$check/Applications/Rowbin.app/Contents/MacOS/rowbin"
 test "$(readlink "$check/usr/local/bin/rowbin")" = /Applications/Rowbin.app/Contents/MacOS/rowbin
+
+# Tauri's initial app still lacks the PDF/OCR runtime, notices and final signature.
+mkdir "$stage/image"
+ditto "$app" "$stage/image/Rowbin.app"
+ln -s /Applications "$stage/image/Applications"
+hdiutil create -volname Rowbin -fs HFS+ -format UDZO -srcfolder "$stage/image" "$stage/$dmg"
+hdiutil verify "$stage/$dmg"
+(
+  # macOS can reject mount points on external volumes hosting the checkout.
+  mount=$(mktemp -d /private/tmp/rowbin-dmg.XXXXXXXX)
+  trap 'rmdir "$mount"' EXIT
+  hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$stage/$dmg"
+  trap 'hdiutil detach "$mount" || hdiutil detach -force "$mount"; rmdir "$mount"' EXIT
+  test "$(readlink "$mount/Applications")" = /Applications
+  codesign --verify --deep --strict "$mount/Rowbin.app"
+  cmp "$cli" "$mount/Rowbin.app/Contents/MacOS/rowbin"
+  test "$("$mount/Rowbin.app/Contents/MacOS/rowbin" --version)" = "rowbin $version"
+)
 if [[ -d release/Rowbin.app ]]; then
   mv release/Rowbin.app "$stage/previous.app"
 fi
 mv "$payload/Applications/Rowbin.app" release/Rowbin.app
-mv "$stage/$pkg" "release/$pkg"
+# Replacing a file in place can preserve its old uppercase name on APFS.
+for file in "$pkg" "$dmg"; do
+  if [[ -f "release/$file" ]]; then mv "release/$file" "$stage/previous-$file"; fi
+  mv "$stage/$file" "release/$file"
+done
 cp "$cli" release/rowbin
 cp "$app/Contents/Resources/Notices.txt" release/Notices.txt
 mkdir -p release/Examples/Invoices
@@ -83,5 +107,5 @@ done
 if [[ ! -e release/Examples/Suppliers.csv ]]; then
   printf 'Company,Country,Product\nAlder,DE,Bread\nOrbit,GB,Meters\nLinden,DE,Flour\n' > release/Examples/Suppliers.csv
 fi
-(cd release && shasum -a 256 "$pkg" rowbin > SHA256SUMS)
+(cd release && shasum -a 256 "$dmg" "$pkg" rowbin > SHA256SUMS)
 echo "Ready in $PWD/release"
