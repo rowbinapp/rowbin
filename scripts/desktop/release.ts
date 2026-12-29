@@ -94,7 +94,7 @@ function verifyDownloads() {
       .split(/\r?\n/)
       .map((line) => line.replace(" *", "  "))
       .sort();
-    if (actual.sort().join("\n") !== expected.join("\n"))
+    if (actual.toSorted().join("\n") !== expected.join("\n"))
       throw Error(`Invalid ${platform} downloads or checksums`);
     sums.push(...actual);
   }

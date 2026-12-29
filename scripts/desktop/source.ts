@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -126,8 +127,12 @@ try {
     join(temp, `${source}.sha256`),
     execFileSync("shasum", ["-a", "256", source], { cwd: temp }),
   );
-  renameSync(join(temp, source), output);
-  renameSync(join(temp, `${source}.sha256`), `${output}.sha256`);
+  // Move previous outputs aside so a case-insensitive volume uses the new spelling.
+  for (const file of [source, `${source}.sha256`]) {
+    const dest = join(project, "release", file);
+    if (existsSync(dest)) renameSync(dest, join(temp, `previous-${file}`));
+    renameSync(join(temp, file), dest);
+  }
   console.log(`Desktop source archive written to ${output}`);
 } finally {
   rmSync(temp, { recursive: true, force: true });

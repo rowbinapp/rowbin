@@ -77,8 +77,11 @@ if [[ -d release/Rowbin.app ]]; then
   mv release/Rowbin.app "$stage/previous.app"
 fi
 mv "$payload/Applications/Rowbin.app" release/Rowbin.app
-mv "$stage/$pkg" "release/$pkg"
-mv "$stage/$dmg" "release/$dmg"
+# Replacing a file in place can preserve its old uppercase name on APFS.
+for file in "$pkg" "$dmg"; do
+  if [[ -f "release/$file" ]]; then mv "release/$file" "$stage/previous-$file"; fi
+  mv "$stage/$file" "release/$file"
+done
 cp "$cli" release/rowbin
 cp "$app/Contents/Resources/Notices.txt" release/Notices.txt
 mkdir -p release/Examples/Invoices
