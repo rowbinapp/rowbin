@@ -5,6 +5,7 @@ import type { List, Share } from "./Connections";
 import { CopyTask } from "./CopyTask";
 import type { ChartPreview, ChartSpec } from "./charts";
 import { ProviderPicker } from "./ProviderPicker";
+import { pathInside } from "./platform";
 import { TemplatePicker } from "./TemplatePicker";
 import { Modal } from "./ui";
 import type { Workbench } from "./workbench";
@@ -23,7 +24,7 @@ export function ChartAgent({
 }) {
   const [goal, write] = useState("");
   const [connections, set] = useState<Share[]>();
-  const [method, choose] = useState<"client" | "provider">("client");
+  const [method, choose] = useState<"client" | "provider">();
   const [providerId, pick] = useState<string>();
   const input = useRef<HTMLTextAreaElement>(null);
   const [model, setModel] = useState("");
@@ -36,7 +37,6 @@ export function ChartAgent({
     (p) => p.id === (providerId ?? wb.settings?.defaultProvider),
   );
   const external = !source.sql && !source.proposalId && !source.registerOptions;
-  const remote = external && method === "client";
   const configuring = !!wb.preferences;
   useEffect(() => {
     if (configuring) return;
@@ -65,8 +65,10 @@ export function ChartAgent({
         g.policy.propose !== "deny" &&
         (source.project
           ? g.policy.projectRead !== "deny" && g.projects.includes(source.project)
-          : g.policy.read !== "deny" && source.path?.startsWith(`${g.root.replace(/\/+$/, "")}/`)),
+          : g.policy.read !== "deny" && !!source.path && pathInside(source.path, g.root)),
     ) ?? [];
+  const selectedMethod = method ?? (grants.length || !provider?.available ? "client" : "provider");
+  const remote = external && selectedMethod === "client";
   const scope = useCallback(
     async () =>
       source.project
@@ -157,6 +159,12 @@ export function ChartAgent({
             value={goal}
             disabled={busy}
             onChange={(e) => write(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !remote) {
+                e.preventDefault();
+                if (!busy && goal.trim() && provider?.available) void suggest();
+              }
+            }}
             placeholder="Compare total revenue by team, highest first"
           />
         </div>

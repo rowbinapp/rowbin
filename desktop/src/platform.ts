@@ -26,3 +26,14 @@ export function parentFolder(path: string) {
   if (root && split < root.length) return root;
   return path.slice(0, split) || "/";
 }
+export function pathInside(path: string, root: string) {
+  const isWin = !!windowsRoot(root) || !!windowsRoot(path);
+  const sep = isWin ? "\\" : "/";
+  const normalize = (value: string) => {
+    const clean = isWin ? value.replaceAll("/", "\\") : value;
+    return isWin ? clean.toLowerCase() : clean;
+  };
+  const target = normalize(path);
+  const base = normalize(root).replace(isWin ? /\\+$/ : /\/+$/, "");
+  return target.startsWith(`${base}${sep}`);
+}

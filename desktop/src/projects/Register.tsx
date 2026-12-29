@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Columns3,
+  Database,
   Download,
   Ellipsis,
   FileSearch,
@@ -264,7 +265,7 @@ export function Register({
     hub.wb.say(`Exported ${result.rows} reviewed records to ${dest}`);
   }
   const open = (row: RecordRow, field?: string) =>
-    hub.open({ type: "record", file: row.id, field });
+    hub.open({ type: "record", file: row.id, field, files: rows.map((item) => item.id) });
   const openFile = (row: RecordRow) => hub.wb.run(() => hub.openFile(row.path));
   const viewChooser = (
     <select
@@ -368,24 +369,30 @@ export function Register({
               }}
             />
             {!review && !documents && (
-              <label className="register-export" title="Export current view">
-                <Download size={15} />
-                <select
-                  aria-label="Export register"
-                  value=""
-                  onChange={(e) => {
-                    const format = e.target.value;
-                    if (format === "csv" || format === "xlsx")
-                      void hub.wb.run(() => exportData(format));
-                  }}
-                >
-                  <option value="" disabled>
-                    Export
-                  </option>
-                  <option value="csv">CSV</option>
-                  <option value="xlsx">XLSX</option>
-                </select>
-              </label>
+              <>
+                <button type="button" className="rb-btn" onClick={() => hub.wb.launch("sql")}>
+                  <Database size={14} />
+                  SQL
+                </button>
+                <label className="register-export" title="Export current view">
+                  <Download size={15} />
+                  <select
+                    aria-label="Export register"
+                    value=""
+                    onChange={(e) => {
+                      const format = e.target.value;
+                      if (format === "csv" || format === "xlsx")
+                        void hub.wb.run(() => exportData(format));
+                    }}
+                  >
+                    <option value="" disabled>
+                      Export
+                    </option>
+                    <option value="csv">CSV</option>
+                    <option value="xlsx">XLSX</option>
+                  </select>
+                </label>
+              </>
             )}
           </div>
           {data && !!records.length && (

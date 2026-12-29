@@ -144,6 +144,7 @@ test("OCR cache controls, completion in Activity, and PDF accessibility", async 
   await dialog.getByRole("button", { name: "OCR", exact: true }).click();
   await expectDesktopAccessibility(page);
   await dialog.getByRole("button", { name: /Clear this document/ }).click();
+  await dialog.getByRole("button", { name: "Clear cache", exact: true }).click();
   await expect(reader.getByText("Recognition paused")).toBeVisible();
   await reader.getByRole("button", { name: "Resume" }).click();
   await expect(reader.locator(".pdf-status")).toContainText("Embedded text");

@@ -2,6 +2,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   Check,
+  ChevronLeft,
   ChevronRight,
   CircleAlert,
   History,
@@ -11,7 +12,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { asError } from "../bridge";
-import { FileIcon, Loader, Modal } from "../ui";
+import { FileIcon, IconButton, Loader, Modal } from "../ui";
 import { EvidencePane } from "./Evidence";
 import {
   type Candidate,
@@ -265,10 +266,12 @@ export function RecordDetail({
   hub,
   file,
   field,
+  files,
 }: {
   hub: ProjectSpace;
   file: string;
   field?: string;
+  files?: string[];
 }) {
   const [selected, select] = useState(field);
   const [version, refresh] = useState(0);
@@ -282,6 +285,12 @@ export function RecordDetail({
   const active = data?.fields.find((f) => f.id === selected) ?? data?.fields[0];
   const cell = active ? row?.cells[active.id] : undefined;
   const hit = cell?.proposed?.evidence ?? cell?.accepted?.evidence;
+  const index = files ? files.indexOf(file) : -1;
+  const step = (delta: number) => {
+    if (!files || index < 0) return;
+    const next = files[index + delta];
+    if (next) hub.open({ type: "record", file: next, field: active?.id, files });
+  };
   return (
     <Modal title="Record details" close={hub.close} wide>
       {error ? (
@@ -299,6 +308,25 @@ export function RecordDetail({
             </strong>
             <State row={row} />
             <span className="spacer" />
+            {files && files.length > 1 && index >= 0 && (
+              <div className="rb-row">
+                <IconButton
+                  icon={ChevronLeft}
+                  label="Previous record"
+                  disabled={index <= 0}
+                  onClick={() => step(-1)}
+                />
+                <small className="muted">
+                  {index + 1} of {files.length}
+                </small>
+                <IconButton
+                  icon={ChevronRight}
+                  label="Next record"
+                  disabled={index >= files.length - 1}
+                  onClick={() => step(1)}
+                />
+              </div>
+            )}
             <button
               className="rb-btn"
               type="button"
@@ -348,7 +376,7 @@ export function RecordDetail({
                 field={active}
                 cell={cell}
                 reload={() => refresh((n) => n + 1)}
-                key={active.id}
+                key={`${row.id}:${active.id}`}
               />
               {hit ? (
                 <EvidencePane hub={hub} project={project.id} hit={hit} />
@@ -359,7 +387,7 @@ export function RecordDetail({
                       ? "This value was entered manually."
                       : "No matching quote or cell."}
                   </p>
-                  {row.state === "ready" && (
+                  {row.state === "ready" && active.type !== "link" && (
                     <button
                       type="button"
                       className="link"

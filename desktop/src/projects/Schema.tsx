@@ -1,6 +1,6 @@
 import { Link2, Plus, Trash2, X } from "lucide-react";
 import { useState } from "react";
-import { IconButton, Modal } from "../ui";
+import { IconButton, Modal, names } from "../ui";
 import { useAction } from "./Configure";
 import {
   columns,
@@ -409,37 +409,129 @@ export function ViewDialog({
         <div className="project-field">
           <span>Filters</span>
           {filters.map((f, i) => {
-            function change(change: Partial<Filter>) {
-              set(filters.map((p, j) => (i === j ? { ...p, ...change } : p)));
+            const meta = project.layout.fields.find((item) => item.id === f.field);
+            const allowedOps =
+              f.field === "status" || f.field === "kind"
+                ? ["is", "not"]
+                : f.field === "document"
+                  ? ["contains", "is", "not"]
+                  : meta?.type === "checkbox" || meta?.type === "select"
+                    ? ["is", "not", "empty", "filled", "unverified"]
+                    : meta?.type === "number" || meta?.type === "currency" || meta?.type === "date"
+                      ? ["is", "not", "gt", "lt", "gte", "lte", "empty", "filled", "unverified"]
+                      : ["contains", "is", "not", "empty", "filled", "unverified"];
+            const statusOptions: [string, string][] = [
+              ["ready", "Reviewed"],
+              ["review", "For review"],
+              ["new", "New"],
+              ["stale", "Changed"],
+              ["conflict", "Conflict"],
+              ["error", "Error"],
+              ["missing", "Missing"],
+            ];
+            const kindOptions = Object.entries(names);
+            const checkboxOptions: [string, string][] = [
+              ["true", "Yes"],
+              ["false", "No"],
+            ];
+            const selectOptions =
+              f.field === "status"
+                ? statusOptions
+                : f.field === "kind"
+                  ? kindOptions
+                  : meta?.type === "checkbox"
+                    ? checkboxOptions
+                    : meta?.type === "select"
+                      ? (meta.options ?? []).map((opt): [string, string] => [opt, opt])
+                      : null;
+            const defaultValue = (fieldId: string) => {
+              if (fieldId === "status") return "ready";
+              if (fieldId === "kind") return "pdf";
+              const target = project.layout.fields.find((item) => item.id === fieldId);
+              if (target?.type === "checkbox") return "true";
+              if (target?.type === "select") return target.options?.[0] ?? "";
+              return "";
+            };
+            const opsForField = (fieldId: string) => {
+              if (fieldId === "status" || fieldId === "kind") return ["is", "not"];
+              if (fieldId === "document") return ["contains", "is", "not"];
+              const target = project.layout.fields.find((item) => item.id === fieldId);
+              if (target?.type === "checkbox" || target?.type === "select")
+                return ["is", "not", "empty", "filled", "unverified"];
+              if (
+                target?.type === "number" ||
+                target?.type === "currency" ||
+                target?.type === "date"
+              )
+                return ["is", "not", "gt", "lt", "gte", "lte", "empty", "filled", "unverified"];
+              return ["contains", "is", "not", "empty", "filled", "unverified"];
+            };
+            const currentVal = String(f.value ?? "");
+            function change(next: Partial<Filter>) {
+              set(filters.map((p, j) => (i === j ? { ...p, ...next } : p)));
             }
             return (
               <div className="rb-row filter-condition" key={i}>
                 <select
                   aria-label={`Filter field ${i + 1}`}
                   value={f.field}
-                  onChange={(e) => change({ field: e.target.value })}
+                  onChange={(e) => {
+                    const nextField = e.target.value;
+                    const nextOps = opsForField(nextField);
+                    change({
+                      field: nextField,
+                      op: nextOps.includes(f.op) ? f.op : nextOps[0],
+                      value: defaultValue(nextField),
+                    });
+                  }}
                 >
                   {choices}
                 </select>
                 <select
                   aria-label={`Filter operator ${i + 1}`}
-                  value={f.op}
+                  value={allowedOps.includes(f.op) ? f.op : allowedOps[0]}
                   onChange={(e) => change({ op: e.target.value })}
                 >
-                  {Object.entries(filterOperators).map(([id, name]) => (
+                  {allowedOps.map((id) => (
                     <option key={id} value={id}>
-                      {name}
+                      {filterOperators[id]}
                     </option>
                   ))}
                 </select>
-                {!["filled", "empty", "unverified"].includes(f.op) && (
-                  <input
-                    required
-                    aria-label={`Filter value ${i + 1}`}
-                    value={String(f.value ?? "")}
-                    onChange={(e) => change({ value: e.target.value })}
-                  />
-                )}
+                {!["filled", "empty", "unverified"].includes(f.op) &&
+                  (selectOptions ? (
+                    <select
+                      required
+                      aria-label={`Filter value ${i + 1}`}
+                      value={currentVal}
+                      onChange={(e) => change({ value: e.target.value })}
+                    >
+                      {!currentVal && (
+                        <option value="" disabled>
+                          Choose value
+                        </option>
+                      )}
+                      {currentVal && !selectOptions.some(([v]) => v === currentVal) && (
+                        <option value={currentVal}>{currentVal}</option>
+                      )}
+                      {selectOptions.map(([val, label]) => (
+                        <option key={val} value={val}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      required
+                      type={meta?.type === "date" ? "date" : "text"}
+                      inputMode={
+                        meta?.type === "number" || meta?.type === "currency" ? "decimal" : undefined
+                      }
+                      aria-label={`Filter value ${i + 1}`}
+                      value={currentVal}
+                      onChange={(e) => change({ value: e.target.value })}
+                    />
+                  ))}
                 <IconButton
                   icon={X}
                   label="Remove filter"
@@ -451,7 +543,7 @@ export function ViewDialog({
           <button
             className="link rb-row"
             type="button"
-            onClick={() => set([...filters, { field: "status", op: "is", value: "" }])}
+            onClick={() => set([...filters, { field: "status", op: "is", value: "ready" }])}
           >
             <Plus size={13} />
             Add filter

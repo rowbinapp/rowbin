@@ -87,6 +87,7 @@ export function capture(doc: Session, previous?: JobSource) {
 export type CapturedFile = ReturnType<typeof capture>;
 
 export function launch(wb: Workbench, intent?: Intent, prompt?: string) {
+  wb.active?.editor?.commit?.();
   const doc = wb.active;
   const project = wb.projects.active;
   const files = doc ? [doc, ...wb.tabs.filter((d) => d !== doc)].map((d) => capture(d)) : [];

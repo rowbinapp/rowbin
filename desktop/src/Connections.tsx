@@ -37,9 +37,11 @@ export function Setup({ wb, dismiss }: { wb: Workbench; dismiss?: () => void }) 
       <div className="rb-row">
         <strong>Set up Rowbin</strong>
         <div className="spacer" />
-        <button className="link" type="button" onClick={() => go()}>
-          Continue offline
-        </button>
+        {dismiss && (
+          <button className="link" type="button" onClick={() => go()}>
+            Continue offline
+          </button>
+        )}
       </div>
       <button type="button" className="connect-mcp" onClick={() => go("access")}>
         <Plug />

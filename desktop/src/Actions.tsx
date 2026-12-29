@@ -8,6 +8,7 @@ import { CopyTask } from "./CopyTask";
 import type { ChartSource } from "./charts";
 import { providerName } from "./modelChoices";
 import { ProviderPicker } from "./ProviderPicker";
+import { pathInside } from "./platform";
 import { Result } from "./Results";
 import { TemplatePicker } from "./TemplatePicker";
 import { contextFor, fieldNames, starters } from "./templates";
@@ -24,11 +25,10 @@ function covers(g: Share, request: ActionRequest, rows: FileChoice[], action: In
       (action === "ask" || g.policy.projectWrite !== "deny")
     );
   }
-  const root = `${g.root.replace(/\/+$/, "")}/`;
   return (
     g.policy.read !== "deny" &&
     (!(action === "transform" || action === "enrich") || g.policy.propose !== "deny") &&
-    rows.every((r) => !r.include || r.file.doc.path.startsWith(root))
+    rows.every((r) => !r.include || pathInside(r.file.doc.path, g.root))
   );
 }
 
@@ -137,8 +137,7 @@ function Task({
     };
   }, [sql, configuring]);
   const grants = connections?.filter((g) => covers(g, request, rows, action)) ?? [];
-  const where =
-    destination ?? (connections?.length || !provider?.available ? "client" : "provider");
+  const where = destination ?? (grants.length || !provider?.available ? "client" : "provider");
   const scope = useCallback(async () => {
     const p = checkProject(wb, request);
     if (p) return p;
@@ -347,6 +346,12 @@ function Task({
                 placeholder={placeholder}
                 value={prompt}
                 onChange={(e) => write(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && where === "provider") {
+                    e.preventDefault();
+                    if (!busy && runnable) void run();
+                  }
+                }}
               />
               {context === "table" && action === "ask" && !prompt.trim() && (
                 <div className="composer-starters">

@@ -180,8 +180,8 @@ export default function DatasetViewer({ doc, inspect, chart, report, calculation
         search("");
         setView({
           ...initial,
-          offset: Math.floor((part - start) / 80) * 80,
-          columnOffset: Math.floor(column / 256) * 256,
+          offset: Math.max(0, Math.floor((part - start) / 80) * 80),
+          columnOffset: Math.max(0, Math.floor(column / 256) * 256),
         });
         highlight({ row: part, column });
       },
@@ -344,7 +344,7 @@ export default function DatasetViewer({ doc, inspect, chart, report, calculation
                     return (
                       <th
                         scope="col"
-                        key={name}
+                        key={start + i}
                         aria-sort={
                           selected ? (view.descending ? "descending" : "ascending") : "none"
                         }
@@ -379,22 +379,23 @@ export default function DatasetViewer({ doc, inspect, chart, report, calculation
                     <th className="dataset-row-id" scope="row">
                       {row.toLocaleString()}
                     </th>
-                    {cells.map((v, i) => (
-                      <td
-                        key={cols[start + i]}
-                        className={
-                          hit?.row === row && hit.column === start + i
-                            ? "dataset-hit"
-                            : typeof v === "number" ||
-                                page.schema.types[start + i].startsWith("DECIMAL")
-                              ? "number"
-                              : ""
-                        }
-                        title={String(v ?? "NULL")}
-                      >
-                        {v == null ? <em>NULL</em> : String(v)}
-                      </td>
-                    ))}
+                    {cells.map((v, i) => {
+                      const numeric =
+                        typeof v === "number" ||
+                        !!page.schema.types[start + i]?.startsWith("DECIMAL");
+                      const isHit = hit?.row === row && hit.column === start + i;
+                      return (
+                        <td
+                          key={start + i}
+                          className={[isHit ? "dataset-hit" : "", numeric ? "number" : ""]
+                            .filter(Boolean)
+                            .join(" ")}
+                          title={String(v ?? "NULL")}
+                        >
+                          {v == null ? <em>NULL</em> : String(v)}
+                        </td>
+                      );
+                    })}
                   </tr>
                 ))}
               </tbody>

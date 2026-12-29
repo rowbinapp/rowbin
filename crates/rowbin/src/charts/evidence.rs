@@ -24,7 +24,7 @@ fn register_trace(store: &Store, c: &Value) -> Result<Value> {
             {
                 ensure!(
                     unit != "Unknown",
-                    "Resolve missing currencies before plotting this sum."
+                    "Resolve missing currencies before plotting this chart."
                 );
                 let by_unit =
                     trace["group"] == item["currencyField"] && !item["currencyField"].is_null();
@@ -94,14 +94,23 @@ pub(super) fn capture(
     save: bool,
 ) -> Result<()> {
     let src = &c["source"];
-    let supported = matches!(c["spec"]["aggregation"].as_str(), Some("sum" | "count"))
-        && src["sql"].is_null()
-        && src["proposalId"].is_null();
-    let trace = if !supported {
-        Value::Null
-    } else if src["project"].is_string() {
-        register_trace(store, c)?
-    } else if save && let source::Input::Table(t) = table {
+    let agg = c["spec"]["aggregation"].as_str();
+    let supported =
+        matches!(agg, Some("sum" | "count")) && src["sql"].is_null() && src["proposalId"].is_null();
+    let trace = if src["project"].is_string() && src["sql"].is_null() && src["proposalId"].is_null()
+    {
+        if supported {
+            register_trace(store, c)?
+        } else {
+            if matches!(agg, Some("average" | "min" | "max" | "none")) {
+                let _ = register_trace(store, c)?;
+            }
+            Value::Null
+        }
+    } else if supported
+        && save
+        && let source::Input::Table(t) = table
+    {
         grid_trace(t, c)?
     } else {
         Value::Null

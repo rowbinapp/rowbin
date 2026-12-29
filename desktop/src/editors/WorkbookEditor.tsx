@@ -61,6 +61,7 @@ export default function WorkbookEditor({ doc, save, report, chart, inspect }: Ed
     const range = address(s);
     doc.setSelection({ sheet, range, detail: [sheet, range].filter(Boolean).join(" · ") });
   }, [doc]);
+  const syncRef = useRef<() => void>(() => {});
   const plugins = useMemo(
     () => [
       defineXlsxPlugin({
@@ -83,8 +84,18 @@ export default function WorkbookEditor({ doc, save, report, chart, inspect }: Ed
         },
         onEvent(ctx, event) {
           if (event.type === "selection-change" || event.type === "selection-settle") {
+            const prevSheet = selected.current?.sheetId;
             selected.current = ctx.snapshot.selection;
+            if (
+              selected.current &&
+              (!names.current.has(selected.current.sheetId) ||
+                prevSheet !== selected.current.sheetId)
+            ) {
+              syncRef.current();
+            }
             refresh();
+          } else if (event.type === "document-change" || event.type === "load") {
+            syncRef.current();
           }
         },
       }),
@@ -108,6 +119,9 @@ export default function WorkbookEditor({ doc, save, report, chart, inspect }: Ed
     },
     [refresh],
   );
+  syncRef.current = () => {
+    if (api.current) void sync(api.current).catch(() => {});
+  };
   const onReady = useCallback(
     (engine: XlsxAsyncEditorApi) => {
       api.current = engine;

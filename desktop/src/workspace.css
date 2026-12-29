@@ -202,12 +202,42 @@ body {
   --pale: #f0eafd;
 }
 .pdf { --tint: #bb3927; --pale:#fff0ec; }
+.parquet {
+  --tint: #0d7a78;
+  --pale: #e3f5f4;
+}
 .txt {
   --tint: #526071;
   --pale: #eaf0f4;
 }
 .file-icon {
   color: var(--tint);
+}
+.diff-text {
+  white-space: pre-wrap;
+}
+.diff-del {
+  background: #fde8e6;
+  color: #8f1d18;
+  text-decoration: line-through;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+.diff-ins {
+  background: #e1f5eb;
+  color: #11623d;
+  text-decoration: none;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+.job-ok {
+  color: #1c7c48;
+}
+.job-fail {
+  color: #c4351e;
+}
+.job-stop {
+  color: var(--dim);
 }
 .app-header {
   background: var(--chrome);

@@ -21,10 +21,9 @@ export function useActivityFeed(wb: Workbench) {
   useEffect(() => {
     if (!open) expand(pageSize);
   }, [open]);
-  const { waiting, running } = wb;
   useEffect(() => {
     if (!history && !review) {
-      set(undefined);
+      if (!open) set(undefined);
       return;
     }
     let active = true;
@@ -40,8 +39,8 @@ export function useActivityFeed(wb: Workbench) {
         ]);
         if (!active) return;
         if (
-          jobs.filter((j) => j.status === "waiting").length !== waiting ||
-          jobs.filter((j) => j.status === "running").length !== running
+          jobs.filter((j) => j.status === "waiting").length !== wb.waiting ||
+          jobs.filter((j) => j.status === "running").length !== wb.running
         )
           await wb.inbox();
         if (active) set({ jobs, calls, limit, more: () => expand(limit + pageSize) });
@@ -55,6 +54,6 @@ export function useActivityFeed(wb: Workbench) {
       active = false;
       clearTimeout(timer);
     };
-  }, [wb, review, history, waiting, running, limit]);
+  }, [wb, open, review, history, limit]);
   return feed;
 }

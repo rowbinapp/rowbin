@@ -615,7 +615,22 @@ export function Turn({ wb, id }: { wb: Workbench; id: string }) {
           </details>
         </div>
       )}
-      {external && job.status === "completed" && <pre>{JSON.stringify(job.result, null, 2)}</pre>}
+      {external &&
+        job.status === "completed" &&
+        (typeof result?.stdout === "string" || typeof result?.stderr === "string" ? (
+          <div className="mcp-result">
+            {result.stdout ? <pre>{result.stdout}</pre> : null}
+            {result.stderr ? (
+              <details open={!result.stdout}>
+                <summary>Standard error</summary>
+                <pre>{result.stderr}</pre>
+              </details>
+            ) : null}
+            {!result.stdout && !result.stderr && <p className="muted">Completed with no output.</p>}
+          </div>
+        ) : (
+          <pre>{JSON.stringify(job.result, null, 2)}</pre>
+        ))}
       {result?.calculationWarnings?.map((warning, i) => (
         <p className="calc-alert" key={i}>
           {warning}

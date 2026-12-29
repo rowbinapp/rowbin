@@ -278,20 +278,22 @@ test("register calculations keep units separate and never add a value with an un
   ]);
   expect(report.counts).toEqual({ included: 2, review: 1, filtered: 0 });
   expect(report.items[2]).toMatchObject({ reason: "Missing currency", section: "review" });
-  await expect(
-    w.run(
-      "chart",
-      "create",
-      "--project",
-      id,
-      "--x",
-      "kind",
-      "--y",
-      "Amount",
-      "--aggregation",
-      "sum",
-    ),
-  ).rejects.toThrow("currency");
+  for (const aggregation of ["sum", "average", "max"]) {
+    await expect(
+      w.run(
+        "chart",
+        "create",
+        "--project",
+        id,
+        "--x",
+        "kind",
+        "--y",
+        "Amount",
+        "--aggregation",
+        aggregation,
+      ),
+    ).rejects.toThrow("currency");
+  }
   const count = await run("calculation", "--filter", "A.txt");
   expect(count).toMatchObject({
     value: 1,

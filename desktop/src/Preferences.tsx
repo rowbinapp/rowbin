@@ -10,7 +10,7 @@ import {
   Terminal,
   Trash2,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { asError, type Integration, type Protocol, type Provider, rpc } from "./bridge";
 import { Access, Setup } from "./Connections";
 import { invalidateModels, providerName } from "./modelChoices";
@@ -80,10 +80,19 @@ function Providers({ wb }: { wb: Workbench }) {
   const [browse, browsing] = useState(false);
   const [filter, type] = useState("");
   const [status, setStatus] = useState<Record<string, { ok: boolean; message: string }>>({});
-  const [busy, setBusy] = useState("");
+  const [busy, setBusy] = useState<{ id: string; action: "check" | "test" | "account" } | null>(
+    null,
+  );
   const [error, fail] = useState("");
   const settings = wb.settings;
   const [pending, waitFor] = useState("");
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   useEffect(() => {
     if (!pending) return;
     let cancelled = false;
@@ -96,6 +105,10 @@ function Providers({ wb }: { wb: Workbench }) {
       }).catch(() => null);
       if (cancelled) return;
       if (response?.connected || Date.now() - started > 300000) {
+        if (response?.connected) {
+          invalidateModels();
+          void wb.setup();
+        }
         setStatus((s) => ({
           ...s,
           [pending]: {
@@ -115,15 +128,16 @@ function Providers({ wb }: { wb: Workbench }) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [pending]);
+  }, [pending, wb]);
   async function account(id: string, op: string) {
-    setBusy(id);
+    setBusy({ id, action: "account" });
     fail("");
     waitFor("");
     try {
       await rpc(op, { id });
       invalidateModels();
       await wb.setup();
+      if (!mounted.current) return;
       if (op === "providerLogin") waitFor(id);
       else if (op === "providerReconnect") await check(id);
       else
@@ -135,13 +149,13 @@ function Providers({ wb }: { wb: Workbench }) {
           },
         }));
     } catch (e) {
-      fail(asError(e));
+      if (mounted.current) fail(asError(e));
     } finally {
-      setBusy("");
+      if (mounted.current) setBusy(null);
     }
   }
   async function test(p: Provider) {
-    setBusy(p.id);
+    setBusy({ id: p.id, action: "test" });
     fail("");
     try {
       const { id } = await rpc<{ id: string }>("start", {
@@ -152,37 +166,45 @@ function Providers({ wb }: { wb: Workbench }) {
         model: p.model,
       });
       for (;;) {
+        if (!mounted.current) return;
         const job = await rpc<{ status: string; result?: { answer?: string; error?: string } }>(
           "job",
           { id },
         );
-        if (job.status === "completed" && job.result?.answer) {
+        if (!mounted.current) return;
+        if (job.status === "completed") {
+          const reply = job.result?.answer?.trim();
           setStatus((s) => ({
             ...s,
             [p.id]: {
               ok: true,
-              message: `Inference succeeded · ${job.result?.answer?.slice(0, 80)}`,
+              message: reply
+                ? `Inference succeeded · ${reply.slice(0, 80)}`
+                : "Inference succeeded",
             },
           }));
           break;
         }
-        if (!["running", "waiting"].includes(job.status))
-          throw Error(job.result?.error || job.status);
+        if (job.status === "waiting") {
+          throw Error("Inference requires approval in Agent Activity.");
+        }
+        if (job.status !== "running") throw Error(job.result?.error || job.status);
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
     } catch (e) {
-      fail(asError(e));
+      if (mounted.current) fail(asError(e));
     } finally {
-      setBusy("");
+      if (mounted.current) setBusy(null);
     }
   }
   async function check(id: string) {
     try {
-      setBusy(id);
+      setBusy({ id, action: "check" });
       const response = await rpc<{ connected: boolean; description?: string; models?: string[] }>(
         "providerCheck",
         { id },
       );
+      if (!mounted.current) return;
       setStatus((s) => ({
         ...s,
         [id]: {
@@ -191,9 +213,9 @@ function Providers({ wb }: { wb: Workbench }) {
         },
       }));
     } catch (e) {
-      setStatus((s) => ({ ...s, [id]: { ok: false, message: asError(e) } }));
+      if (mounted.current) setStatus((s) => ({ ...s, [id]: { ok: false, message: asError(e) } }));
     } finally {
-      setBusy("");
+      if (mounted.current) setBusy(null);
     }
   }
   if (browse)
@@ -326,7 +348,13 @@ function Providers({ wb }: { wb: Workbench }) {
                   disabled={!!busy || !!pending}
                   onClick={() => account(p.id, p.disabled ? "providerReconnect" : "providerLogin")}
                 >
-                  {p.disabled ? "Reconnect" : p.id === "codex" ? "Sign in with ChatGPT" : "Sign in"}
+                  {busy?.id === p.id && busy.action === "account"
+                    ? "Working…"
+                    : p.disabled
+                      ? "Reconnect"
+                      : p.id === "codex"
+                        ? "Sign in with ChatGPT"
+                        : "Sign in"}
                 </button>
               )}
               <button type="button" className="rb-btn" onClick={() => select(p)}>
@@ -338,7 +366,7 @@ function Providers({ wb }: { wb: Workbench }) {
                 disabled={!p.available || !!busy}
                 onClick={() => check(p.id)}
               >
-                {busy === p.id ? "Checking…" : "Check connection"}
+                {busy?.id === p.id && busy.action === "check" ? "Checking…" : "Check connection"}
               </button>
               <div className="spacer" />
               <button
@@ -347,7 +375,7 @@ function Providers({ wb }: { wb: Workbench }) {
                 disabled={!p.available || !!busy || !!pending}
                 onClick={() => test(p)}
               >
-                Test inference
+                {busy?.id === p.id && busy.action === "test" ? "Testing…" : "Test inference"}
               </button>
               {p.kind === "cli" && p.available && (
                 <button
@@ -422,7 +450,6 @@ function ProviderForm({
     value: p[key] ?? "",
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
       if (key === "url") {
-        secret("");
         set({ ...p, url: e.target.value, preset: undefined });
         return;
       }
@@ -493,7 +520,6 @@ function ProviderForm({
             <select
               value={p.protocol ?? "chat"}
               onChange={(e) => {
-                secret("");
                 set({ ...p, protocol: e.target.value as Protocol, preset: undefined });
               }}
             >

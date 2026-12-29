@@ -238,6 +238,7 @@ function Text({
   block,
   patch,
   focus,
+  caret,
   blur,
   menu,
   insert,
@@ -247,8 +248,9 @@ function Text({
   block: Block;
   patch: (change: Partial<Block>) => void;
   focus: boolean;
+  caret?: number;
   blur: () => void;
-  menu: (mode: Menu) => void;
+  menu: (mode: Menu, at?: number) => void;
   insert: (type: Block["type"]) => void;
   onEdit: () => void;
 }) {
@@ -259,11 +261,12 @@ function Text({
     if (!el || el.value !== text) return;
     el.style.height = "1px";
     el.style.height = `${el.scrollHeight + 1}px`;
-    if (focus && document.activeElement !== el) {
+    if (focus && (document.activeElement !== el || caret !== undefined)) {
+      const pos = caret !== undefined ? Math.min(caret, text.length) : text.length;
       el.focus();
-      el.setSelectionRange(text.length, text.length);
+      el.setSelectionRange(pos, pos);
     }
-  }, [text, focus]);
+  }, [text, focus, caret]);
   function reference(file: string, type: "document" | "record") {
     if (type === "record") hub.open({ type: "record", file });
     else
@@ -305,9 +308,14 @@ function Text({
               menu("type");
               return;
             }
-            if (value.endsWith("@") && (value.length === 1 || /\s@$/.test(value))) {
-              patch({ text: value.slice(0, -1) });
-              menu("mention");
+            const pos = e.target.selectionStart ?? value.length;
+            if (
+              pos > 0 &&
+              value[pos - 1] === "@" &&
+              (pos === 1 || /\s/.test(value[pos - 2] ?? ""))
+            ) {
+              patch({ text: value.slice(0, pos - 1) + value.slice(pos) });
+              menu("mention", pos - 1);
               return;
             }
             patch({ text: value });
@@ -346,7 +354,8 @@ function Text({
 export function Overview({ hub, project }: Context) {
   const blocks = hub.blocks;
   const [active, edit] = useState("");
-  const [menu, show] = useState<{ id: string; mode: Menu; replace?: boolean }>();
+  const [caret, setCaret] = useState<{ id: string; pos: number }>();
+  const [menu, show] = useState<{ id: string; mode: Menu; replace?: boolean; at?: number }>();
   const [drag, setDrag] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -366,6 +375,7 @@ export function Overview({ hub, project }: Context) {
     };
   }, [menu]);
   function patch(id: string, change: Partial<Block>) {
+    setCaret(undefined);
     hub.edit(hub.blocks.map((b) => (b.id === id ? { ...b, ...change } : b)));
   }
   function insert(id: string, block: Block, replace = false) {
@@ -412,8 +422,13 @@ export function Overview({ hub, project }: Context) {
     const current = hub.blocks.find((b) => b.id === menu.id);
     if (menu.mode === "mention" && current) {
       const name = row.name.replace(/[[\]]/g, "");
-      patch(current.id, { text: `${current.text ?? ""}[@${name}](#rb-ref-${type}-${row.id}) ` });
-      edit("");
+      const body = current.text ?? "";
+      const at = Math.min(menu.at ?? body.length, body.length);
+      const token = `[@${name}](#rb-ref-${type}-${row.id}) `;
+      const nextText = body.slice(0, at) + token + body.slice(at);
+      patch(current.id, { text: nextText });
+      edit(current.id);
+      setCaret({ id: current.id, pos: at + token.length });
       show(undefined);
     } else insert(menu.id, { id: crypto.randomUUID(), type, file: row.id }, menu.replace);
   }
@@ -601,9 +616,12 @@ export function Overview({ hub, project }: Context) {
                 block={block}
                 patch={update}
                 focus={active === block.id}
+                caret={caret?.id === block.id ? caret.pos : undefined}
                 onEdit={() => edit(block.id)}
-                blur={() => edit("")}
-                menu={(mode) => show({ mode, id: block.id, replace: !block.text })}
+                blur={() => {
+                  if (menu?.id !== block.id) edit("");
+                }}
+                menu={(mode, at) => show({ mode, id: block.id, replace: !block.text, at })}
                 insert={(type) => insert(block.id, newBlock(type))}
               />
             )}

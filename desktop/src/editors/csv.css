@@ -97,6 +97,26 @@
   align-items: stretch;
   gap: 2px;
 }
+.csv-resize {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  width: 7px;
+  cursor: col-resize;
+  z-index: 2;
+}
+.csv-resize:hover::after,
+.csv-resize:active::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 3px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--blue);
+}
 .csv-label {
   display: flex;
   align-items: center;

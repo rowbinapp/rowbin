@@ -281,7 +281,7 @@ fn info(db: &Connection, id: &str) -> Result<Value> {
             (SELECT count(*) FROM project_files WHERE project=?1 AND state!='missing'),
             (SELECT count(*) FROM project_files WHERE project=?1 AND state IN ('error','conflict')),
             (SELECT count(*) FROM project_files WHERE project=?1 AND
-                (reviewed!=revision OR state!='ready' OR EXISTS(SELECT 1 FROM project_cells c WHERE c.file=project_files.id AND
+                ((reviewed!=revision AND (reviewed!='' OR json_array_length(projects.layout,'$.fields')>0)) OR state!='ready' OR EXISTS(SELECT 1 FROM project_cells c WHERE c.file=project_files.id AND
                     (c.proposed IS NOT NULL OR (c.manual IS NULL AND c.accepted IS NOT NULL AND
                     (json_extract(c.accepted,'$.revision')!=project_files.revision OR json_extract(c.accepted,'$.superseded')=1)))))),
             (SELECT count(*) FROM project_plans WHERE project=?1),

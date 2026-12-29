@@ -2,6 +2,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ArrowDownAZ,
   ArrowUpAZ,
+  ChartColumn,
   Columns3,
   Database,
   Plus,
@@ -11,7 +12,15 @@ import {
   Undo2,
 } from "lucide-react";
 import Papa from "papaparse";
-import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { column } from "../bridge";
 import { type EditorProps, locationCell, locationEnd } from "../session";
 import { IconButton } from "../ui";
@@ -20,7 +29,9 @@ import "./csv.css";
 
 const ROW = 31,
   GUTTER = 52,
-  WIDTH = 173;
+  WIDTH = 173,
+  MIN_WIDTH = 72,
+  MAX_WIDTH = 520;
 type Picked = { start: Point; end: Point };
 function corners(sel: Picked) {
   return {
@@ -36,12 +47,16 @@ function label(sel: Picked) {
   return top === bottom && left === right ? first : `${first}:${column(right)}${bottom + 1}`;
 }
 const initial = { r: 0, c: 0 };
-export default function CsvEditor({ doc, report, inspect }: EditorProps) {
+export default function CsvEditor({ doc, report, inspect, chart }: EditorProps) {
   const table = useMemo(() => new CsvData(doc.initial, doc.change), [doc, doc.initial]);
   const [filter, setFilter] = useState("");
   const [filterCol, filterBy] = useState(-1);
   const [sel, pick] = useState<Picked>({ start: initial, end: initial });
   const [input, edit] = useState<{ value: string; cell: Point } | null>(null);
+  const [widths, setWidths] = useState<Record<number, number>>({});
+  const inputRef = useRef(input);
+  inputRef.current = input;
+  const editBaseline = useRef<number | null>(null);
   const grid = useRef<HTMLTableElement>(null);
   const dragging = useRef(false);
   const { top, bottom, left, right } = corners(sel);
@@ -67,28 +82,81 @@ export default function CsvEditor({ doc, report, inspect }: EditorProps) {
     overscan: 10,
     paddingStart: 48,
   });
+  const colWidth = useCallback((i: number) => widths[i] ?? WIDTH, [widths]);
   const horizontal = useVirtualizer({
     count: table.width,
     getScrollElement: () => grid.current,
-    estimateSize: () => WIDTH,
+    estimateSize: colWidth,
     overscan: 3,
     horizontal: true,
     paddingStart: GUTTER,
   });
+  useEffect(() => {
+    if (Object.keys(widths).length) horizontal.measure();
+  }, [horizontal, widths]);
   const range = label(sel);
   const types = table.revision.types;
   const type = (i: number) => {
     if (!types.has(i)) types.set(i, table.type(i));
     return types.get(i);
   };
+  const beginEdit = useCallback(
+    (cell: Point, value: string, dirtyNow = false) => {
+      editBaseline.current = !doc.dirty && doc.version === doc.written ? doc.written : null;
+      const next = { cell, value };
+      inputRef.current = next;
+      edit(next);
+      if (dirtyNow) doc.change();
+    },
+    [doc],
+  );
   const commit = useCallback(() => {
-    if (!input) return;
-    table.set(input.cell, [[input.value]]);
+    const cur = inputRef.current;
+    if (!cur) return;
+    inputRef.current = null;
+    const baseline = editBaseline.current;
+    editBaseline.current = null;
+    const prev = table.get(cur.cell.r, cur.cell.c);
+    if (cur.value !== prev) table.set(cur.cell, [[cur.value]]);
+    else if (baseline !== null) doc.revertUnflushed(baseline);
     edit(null);
-  }, [table, input]);
+  }, [doc, table]);
+  const startResize = useCallback(
+    (col: number, e: ReactPointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const originX = e.clientX;
+      const originWidth = colWidth(col);
+      const move = (ev: PointerEvent) => {
+        const next = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, originWidth + (ev.clientX - originX)));
+        setWidths((prev) => (prev[col] === next ? prev : { ...prev, [col]: next }));
+      };
+      const done = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", done);
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", done);
+    },
+    [colWidth],
+  );
+  const autoFit = useCallback(
+    (col: number) => {
+      let chars = Math.max(table.get(0, col).length + 4, 6);
+      const limit = Math.min(table.rows.length, 250);
+      for (let i = 1; i < limit; i++) {
+        const len = table.get(i, col).length;
+        if (len > chars) chars = len;
+      }
+      const next = Math.max(84, Math.min(MAX_WIDTH, Math.round(chars * 7.8 + 30)));
+      setWidths((prev) => ({ ...prev, [col]: next }));
+    },
+    [table],
+  );
   useEffect(() => {
     doc.editor = {
-      snapshot: async () => table.snapshot(input),
+      commit,
+      snapshot: async () => table.snapshot(inputRef.current),
       reveal: (hit) => {
         setFilter("");
         const { row, col } = locationCell(hit);
@@ -107,7 +175,7 @@ export default function CsvEditor({ doc, report, inspect }: EditorProps) {
     return () => {
       doc.editor = null;
     };
-  }, [doc, table, input, vertical, horizontal]);
+  }, [doc, table, commit, vertical, horizontal]);
   useEffect(() => {
     const end = () => {
       dragging.current = false;
@@ -124,8 +192,14 @@ export default function CsvEditor({ doc, report, inspect }: EditorProps) {
   useEffect(() => {
     if (bottom >= table.rows.length || right >= table.width) pick({ start: initial, end: initial });
   }, [bottom, right, table.width, table.rows.length]);
+  useEffect(() => {
+    if (visible && r > 0 && !visible.includes(r)) {
+      const fallback = visible[0] ?? 0;
+      pick({ start: { r: fallback, c }, end: { r: fallback, c } });
+    }
+  }, [visible, r, c]);
   function select(cell: Point, extend = false, scroll = false) {
-    if (input) commit();
+    if (inputRef.current) commit();
     const next = {
       r: Math.max(0, Math.min(table.rows.length - 1, cell.r)),
       c: Math.max(0, Math.min(table.width - 1, cell.c)),
@@ -166,19 +240,22 @@ export default function CsvEditor({ doc, report, inspect }: EditorProps) {
   function keys(e: KeyboardEvent<HTMLTableElement>) {
     if (input) return;
     if (e.metaKey || e.ctrlKey) {
-      if (e.key.toLowerCase() === "z") {
+      const k = e.key.toLowerCase();
+      if (k === "z") {
         e.preventDefault();
         if (e.shiftKey) table.redo();
         else table.undo();
-      }
-      if (e.key === "a" && !filtered) {
+      } else if (k === "y" && !e.shiftKey) {
+        e.preventDefault();
+        table.redo();
+      } else if (k === "a" && !filtered) {
         e.preventDefault();
         pick({ start: initial, end: { r: table.rows.length - 1, c: table.width - 1 } });
       }
       return;
     }
     const key = e.key;
-    if (key === "Enter" || key === "F2") edit({ cell: sel.end, value: table.get(r, c) });
+    if (key === "Enter" || key === "F2") beginEdit(sel.end, table.get(r, c));
     else if (key === "ArrowDown") jump(1, 0, e.shiftKey);
     else if (key === "ArrowUp") jump(-1, 0, e.shiftKey);
     else if (key === "ArrowRight" || (key === "Tab" && !e.shiftKey)) jump(0, 1, e.shiftKey);
@@ -189,8 +266,7 @@ export default function CsvEditor({ doc, report, inspect }: EditorProps) {
         Array.from({ length: bottom - top + 1 }, () => Array(right - left + 1).fill("")),
       );
     } else if (key.length === 1 && !e.altKey) {
-      edit({ cell: sel.end, value: key });
-      doc.change();
+      beginEdit(sel.end, key, true);
     } else return;
     e.preventDefault();
   }
@@ -201,6 +277,7 @@ export default function CsvEditor({ doc, report, inspect }: EditorProps) {
     const value = table.get(row, col);
     const within = row >= top && row <= bottom && col >= left && col <= right;
     const Cell = header ? "th" : "td";
+    const width = colWidth(col);
     return (
       <Cell
         key={col}
@@ -210,7 +287,7 @@ export default function CsvEditor({ doc, report, inspect }: EditorProps) {
         aria-selected={within}
         aria-label={column(col) + (row + 1)}
         title={value}
-        style={{ left: x, width: WIDTH }}
+        style={{ left: x, width }}
         className={`csv-cell ${here ? "here" : ""} ${type(col) === "Number" ? "number" : ""}`}
         onPointerDown={(e) => {
           if (editing) return;
@@ -221,7 +298,7 @@ export default function CsvEditor({ doc, report, inspect }: EditorProps) {
         onPointerEnter={() => {
           if (dragging.current && !filtered) pick((s) => ({ ...s, end: { r: row, c: col } }));
         }}
-        onDoubleClick={() => edit({ cell: { r: row, c: col }, value })}
+        onDoubleClick={() => beginEdit({ r: row, c: col }, value)}
       >
         {editing ? (
           <textarea
@@ -231,7 +308,9 @@ export default function CsvEditor({ doc, report, inspect }: EditorProps) {
             }}
             value={input.value}
             onChange={(e) => {
-              edit({ ...input, value: e.target.value });
+              const next = { ...input, value: e.target.value };
+              inputRef.current = next;
+              edit(next);
               doc.change();
             }}
             onBlur={commit}
@@ -239,8 +318,16 @@ export default function CsvEditor({ doc, report, inspect }: EditorProps) {
               if (e.nativeEvent.isComposing) return;
               if (e.key === "Escape") {
                 e.preventDefault();
+                const current = input;
+                const baseline = editBaseline.current;
+                inputRef.current = null;
+                editBaseline.current = null;
                 edit(null);
-                if (input.value !== table.get(input.cell.r, input.cell.c)) doc.change();
+                if (current.value !== table.get(current.cell.r, current.cell.c)) {
+                  if (baseline === null || !doc.revertUnflushed(baseline)) doc.change();
+                } else if (baseline !== null) {
+                  doc.revertUnflushed(baseline);
+                }
                 requestAnimationFrame(() => grid.current?.focus());
               }
               if ((e.key === "Enter" && !e.altKey && !e.shiftKey) || e.key === "Tab") {
@@ -255,6 +342,16 @@ export default function CsvEditor({ doc, report, inspect }: EditorProps) {
               {column(col)} <span>{type(col)}</span>
             </span>
             <span className="ellipsis">{value || "Untitled"}</span>
+            <div
+              className="csv-resize"
+              aria-hidden="true"
+              title="Drag to resize · Double-click to fit"
+              onPointerDown={(e) => startResize(col, e)}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                autoFit(col);
+              }}
+            />
           </>
         ) : (
           <span className="ellipsis">{value}</span>
@@ -301,7 +398,7 @@ export default function CsvEditor({ doc, report, inspect }: EditorProps) {
         <IconButton
           icon={Rows3}
           label="Remove selected row"
-          disabled={r === 0}
+          disabled={r === 0 || (!!visible && !visible.includes(r))}
           onClick={() => table.removeRow(r)}
         />
         <IconButton
@@ -357,6 +454,10 @@ export default function CsvEditor({ doc, report, inspect }: EditorProps) {
         <button type="button" className="rb-btn" onClick={inspect}>
           <Database size={13} />
           SQL
+        </button>
+        <button type="button" className="rb-btn" onClick={chart} title="Create chart">
+          <ChartColumn size={13} />
+          Chart
         </button>
       </div>
       <div className="csv-bar">

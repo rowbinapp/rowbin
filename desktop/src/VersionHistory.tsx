@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { asError, rpc, type Version, type VersionDiff, type VersionList } from "./bridge";
+import { InlineDiff } from "./diff";
 import type { Session } from "./session";
 import { formatBytes, IconButton, Loader, Modal } from "./ui";
 import type { Workbench } from "./workbench";
@@ -68,10 +69,22 @@ function Changes({ diff, goto }: { diff: VersionDiff; goto: (n: number) => void 
                   {row.clipped && <small>Excerpt</small>}
                 </th>
                 <td data-present={row.before !== null}>
-                  <Value text={row.before} />
+                  {row.before !== null && row.after !== null ? (
+                    <span className="diff-text">
+                      <InlineDiff before={row.before} after={row.after} side="before" />
+                    </span>
+                  ) : (
+                    <Value text={row.before} />
+                  )}
                 </td>
                 <td data-present={row.after !== null}>
-                  <Value text={row.after} />
+                  {row.before !== null && row.after !== null ? (
+                    <span className="diff-text">
+                      <InlineDiff before={row.before} after={row.after} side="after" />
+                    </span>
+                  ) : (
+                    <Value text={row.after} />
+                  )}
                 </td>
               </tr>
             ))}
@@ -110,17 +123,20 @@ function Comparison({
   from,
   versions,
   revision,
+  target,
+  compare,
 }: {
   doc: Session;
   from: Version;
   versions: Version[];
   revision: string;
+  target: string;
+  compare: (next: string) => void;
 }) {
-  const [target, compare] = useState("current");
   const [offset, goto] = useState(0);
   const [diff, update] = useState<VersionDiff>();
   const [error, fail] = useState("");
-  const to = versions.some((v) => v.id === target) ? target : "current";
+  const to = versions.some((v) => v.id === target && v.id !== from.id) ? target : "current";
   const path = doc.path;
   useEffect(() => {
     let active = true;
@@ -182,6 +198,7 @@ function Comparison({
 export default function VersionHistory({ wb, doc }: { wb: Workbench; doc: Session }) {
   const [history, update] = useState<VersionList>();
   const [selected, select] = useState("");
+  const [target, compare] = useState("current");
   const [busy, working] = useState(false);
   const [error, fail] = useState("");
   const { path, revision, localVersion } = doc.meta;
@@ -205,6 +222,10 @@ export default function VersionHistory({ wb, doc }: { wb: Workbench; doc: Sessio
     versions.find((v) => v.id === selected) ??
     versions.find((v) => v.revision !== revision) ??
     versions[0];
+  const activeTarget =
+    target === "current" || (versions.some((v) => v.id === target) && target !== from?.id)
+      ? target
+      : "current";
   async function perform(action: () => Promise<void>) {
     working(true);
     fail("");
@@ -270,6 +291,8 @@ export default function VersionHistory({ wb, doc }: { wb: Workbench; doc: Sessio
               from={from}
               revision={revision}
               versions={versions}
+              target={activeTarget}
+              compare={compare}
               key={from.id}
             />
           </div>

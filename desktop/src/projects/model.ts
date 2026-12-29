@@ -180,7 +180,7 @@ export interface Passage extends Evidence {
 type Dialog =
   | { type: "create" | "settings" | "history" }
   | { type: "search"; project?: string }
-  | { type: "record"; file: string; field?: string }
+  | { type: "record"; file: string; field?: string; files?: string[] }
   | { type: "view"; view: View; edit?: boolean }
   | { type: "field"; field?: Field }
   | {
