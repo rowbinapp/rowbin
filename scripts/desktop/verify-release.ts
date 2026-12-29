@@ -27,9 +27,9 @@ const run = (...args: string[]) =>
     }),
   );
 try {
-  for (let i = 0; i < 120 && !existsSync(join(home, "workspace-v6.sock")); i++) await Bun.sleep(50);
-  assert(existsSync(join(home, "workspace-v6.sock")), "Bundled service did not start");
-  assert.equal(run("health").protocol, 6);
+  for (let i = 0; i < 120 && !existsSync(join(home, "workspace-v7.sock")); i++) await Bun.sleep(50);
+  assert(existsSync(join(home, "workspace-v7.sock")), "Bundled service did not start");
+  assert.equal(run("health").protocol, 7);
   assert.deepEqual(run("templates", "list"), []);
   const template = {
     name: "Monthly check",
@@ -49,6 +49,24 @@ try {
   const file = join(home, "Sales.csv");
   const initial = "Name,Amount\nA,6\nB,8\n";
   writeFileSync(file, initial);
+  const orders = join(home, "Orders.parquet");
+  copyFileSync(resolve("desktop/tests/fixtures/Orders.parquet"), orders);
+  const dataset = run("inspect", orders, "--limit", "2");
+  assert.equal(dataset.engine, "duckdb");
+  assert.equal(dataset.total, 12048);
+  assert.equal(dataset.rows.length, 2);
+  assert.deepEqual(
+    run("query", "select sum(Units) from data where Region = 'North'", "--file", orders).rows,
+    [[102384]],
+  );
+  const csv = join(home, "north.csv");
+  assert.equal(
+    run("query", "SELECT Units FROM data WHERE Region='North'", "--file", orders, "--export", csv)
+      .exported,
+    3012,
+  );
+  assert.equal(readFileSync(csv, "utf8").trim().split("\n").length, 3013);
+  console.log("Packaged offline DuckDB, Parquet and streaming CSV export passed.");
   const bookmark = run("link", file, "--range", "A1:B3");
   assert.match(bookmark.appLink, /^rowbin:\/\/file\//);
   assert.equal(run("link", "--resolve", bookmark.appLink).range, "A1:B3");

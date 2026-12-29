@@ -1,3 +1,4 @@
+use crate::analytics::{self, Dataset};
 use crate::{
     formats::{self, Change},
     versions,
@@ -16,6 +17,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use tempfile::NamedTempFile;
+use tokio_util::sync::CancellationToken;
 
 pub fn now() -> i64 {
     SystemTime::now()
@@ -139,6 +141,7 @@ pub(crate) fn persist(path: &Path, expected: &str, bytes: &[u8]) -> Result<()> {
 }
 
 pub struct Snapshot {
+    pub(crate) dataset: Option<Dataset>,
     pub pdf: Option<crate::pdf::Document>,
     pub path: PathBuf,
     pub kind: &'static str,
@@ -188,6 +191,7 @@ impl Snapshot {
             disk_rev.clone()
         };
         Ok(Self {
+            dataset: None,
             path: path.to_path_buf(),
             pdf: None,
             kind,
@@ -200,12 +204,21 @@ impl Snapshot {
         })
     }
     pub fn metadata(&self) -> Value {
-        json!({"path":self.path,"kind":self.kind,"name":self.path.file_name().map(|s|s.to_string_lossy()),"revision":self.rev,"base":self.base,"dirty":self.dirty,"localVersion":self.local,"conflict":self.conflict,"size":self.pdf.as_ref().map(|d|d.size()).unwrap_or(self.bytes.len() as u64)})
+        let mut meta = json!({"path":self.path,"kind":self.kind,"name":self.path.file_name().map(|s|s.to_string_lossy()),"revision":self.rev,"base":self.base,"dirty":self.dirty,"localVersion":self.local,"conflict":self.conflict,"size":self.pdf.as_ref().map(|d|d.size()).unwrap_or(self.bytes.len() as u64)});
+        if let Some(dataset) = &self.dataset {
+            meta["size"] = json!(dataset.size());
+            meta["engine"] = json!("duckdb");
+            meta["readOnly"] = json!(true);
+        }
+        meta
     }
     pub fn inspect(&self, p: &Value) -> Result<Value> {
         self.inspect_with(p, &tokio_util::sync::CancellationToken::new())
     }
     pub fn project(&self, p: &Value, stop: &tokio_util::sync::CancellationToken) -> Result<Value> {
+        if self.dataset.is_some() {
+            return analytics::inspect(self, p, stop);
+        }
         if let Some(pdf) = &self.pdf {
             pdf.inspect(p, stop)
         } else {
@@ -217,6 +230,17 @@ impl Snapshot {
         p: &Value,
         stop: &tokio_util::sync::CancellationToken,
     ) -> Result<Value> {
+        if let Some(revision) = p["revision"].as_str() {
+            self.check(revision)?;
+        }
+        ensure!(
+            self.dataset.is_some()
+                || (p["stats"].is_null()
+                    && p["sort"].is_null()
+                    && p["columnOffset"].as_u64().unwrap_or(0) == 0
+                    && p["descending"] != true),
+            "Column statistics, sorting and column paging require a Parquet or large CSV/TSV dataset"
+        );
         let mut obj = self.metadata();
         let data = self.project(p, stop)?;
         obj.as_object_mut()
@@ -225,6 +249,11 @@ impl Snapshot {
         Ok(obj)
     }
     fn opened(&self) -> Result<Value> {
+        if self.dataset.is_some() {
+            let mut obj = self.metadata();
+            obj["data"] = json!("");
+            return Ok(obj);
+        }
         if let Some(pdf) = &self.pdf {
             let mut obj = self.metadata();
             obj["pdf"] = pdf.describe();
@@ -360,7 +389,7 @@ impl Snapshot {
     }
 }
 
-fn has_working_copy(db: &Connection, path: &Path) -> Result<bool> {
+pub(crate) fn has_working_copy(db: &Connection, path: &Path) -> Result<bool> {
     Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM drafts WHERE path=?1 UNION ALL SELECT 1 FROM local_heads WHERE path=?1)",
         [path.to_string_lossy()],|row|row.get(0))?)
 }
@@ -473,10 +502,56 @@ impl Store {
     /// Read the exact canonical path checked by request_path. Resolving it
     /// again could follow a symlink installed after the MCP root check.
     pub(crate) fn snapshot(&self, path: &Path) -> Result<Snapshot> {
-        if formats::kind(path)? == "pdf" {
+        self.snapshot_with(path, &CancellationToken::new())
+    }
+    pub(crate) fn dataset(
+        &self,
+        path: &Path,
+        kind: &str,
+        stop: &CancellationToken,
+    ) -> Result<Option<Dataset>> {
+        if !matches!(kind, "csv" | "parquet") || has_working_copy(&*self.db()?, path)? {
+            return Ok(None);
+        }
+        Dataset::detect(path, kind, stop, false)
+    }
+    pub(crate) fn snapshot_with(&self, path: &Path, stop: &CancellationToken) -> Result<Snapshot> {
+        self.read_source(path, stop, false)
+    }
+    // DuckDB can scan small files in place too. Only an actual draft or local
+    // version should be serialized when joining one to a larger dataset.
+    pub(crate) fn read_source(
+        &self,
+        path: &Path,
+        stop: &CancellationToken,
+        analytical: bool,
+    ) -> Result<Snapshot> {
+        let kind = formats::kind(path)?;
+        let data = if analytical && kind == "csv" && !has_working_copy(&*self.db()?, path)? {
+            Dataset::detect(path, kind, stop, true)?
+        } else {
+            self.dataset(path, kind, stop)?
+        };
+        if let Some(dataset) = data {
+            let rev = dataset.revision().to_owned();
+            return Ok(Snapshot {
+                dataset: Some(dataset),
+                pdf: None,
+                path: path.into(),
+                kind,
+                bytes: vec![],
+                rev: rev.clone(),
+                base: rev,
+                dirty: false,
+                conflict: false,
+                local: None,
+            });
+        }
+        if kind == "pdf" {
             let pdf = crate::pdf::Document::open(self, path)?;
             let rev = pdf.revision().to_string();
             return Ok(Snapshot {
+                dataset: None,
                 pdf: Some(pdf),
                 path: path.into(),
                 kind: "pdf",
@@ -550,6 +625,7 @@ impl Store {
             "PDF files are read-only. Export text to edit a copy."
         );
         let s = self.snapshot(path)?;
+        ensure!(s.dataset.is_none(), analytics::READ_ONLY);
         s.check(revision)?;
         ensure!(
             !s.conflict,
@@ -744,6 +820,17 @@ impl Store {
             return list(&path);
         }
         let ext = formats::kind(&path)?;
+        if matches!(ext, "csv" | "parquet")
+            && !matches!(op, "open" | "inspect" | "create")
+            && let Some(dataset) = self.dataset(&path, ext, &CancellationToken::new())?
+        {
+            return match op {
+                "stat" => Ok(self.snapshot(&path)?.metadata()),
+                "reload" => self.snapshot(&path)?.opened(),
+                "diskRevision" => Ok(json!(dataset.revision())),
+                _ => bail!(analytics::READ_ONLY),
+            };
+        }
         if ext == "pdf" {
             match op {
                 "stat" => return Ok(self.snapshot(&path)?.metadata()),
@@ -793,6 +880,10 @@ impl Store {
         }
         if op == "open" {
             let s = self.snapshot(&path)?;
+            ensure!(
+                s.dataset.is_none() || p["root"].is_null(),
+                "Use inspect or query for read-only datasets"
+            );
             let value = s.opened()?;
             let db = self.db()?;
             recent(&db, &path)?;
@@ -945,6 +1036,11 @@ impl Store {
     /// MCP saves are always local. Publishing a version uses replace_original.
     pub(crate) fn shared_file(&self, op: &str, p: &Value) -> Result<Value> {
         let path = request_path(p)?;
+        ensure!(
+            self.dataset(&path, formats::kind(&path)?, &CancellationToken::new())?
+                .is_none(),
+            analytics::READ_ONLY
+        );
         let mut db = self.db()?;
         let s = Snapshot::load(&db, &path)?;
         s.check(required(p, "revision")?)?;

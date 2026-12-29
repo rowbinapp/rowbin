@@ -41,6 +41,7 @@ try {
     "assets/readme/mcp.svg",
     "assets/readme/license.svg",
     "assets/readme/quarterly-sales.png",
+    "assets/readme/dataset-view.png",
     "assets/readme/invoice-evidence.png",
     "assets/readme/agent-review.png",
     "AGENTS.md",
@@ -77,6 +78,7 @@ try {
     copy(path);
   for (const folder of [
     "crates/rowbin/src",
+    "crates/rowbin/examples",
     "crates/transport/src",
     "desktop/src",
     "desktop/tests",
@@ -90,7 +92,10 @@ try {
       recursive: true,
       withFileTypes: true,
     })) {
-      if (item.isFile() && /\.(?:ts|tsx|css|rs|json|swift|sh|sha256|png|icns|pdf)$/.test(item.name))
+      if (
+        item.isFile() &&
+        /\.(?:ts|tsx|css|rs|json|swift|sh|sha256|png|icns|pdf|parquet)$/.test(item.name)
+      )
         copy(join(item.parentPath, item.name).slice(project.length + 1));
     }
   }

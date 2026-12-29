@@ -70,7 +70,22 @@ function Task({
     }
   }, [loaded]);
   const [prompt, write] = useState(request.prompt ?? item.prompt);
-  const [statement, edit] = useState("SELECT * FROM data LIMIT 100");
+  const [statement, edit] = useState(
+    request.files[0]?.doc.datasetView?.sql ?? "SELECT * FROM data LIMIT 100",
+  );
+  const analysis = useRef<string | undefined>(undefined);
+  const dataset = rows.some((r) => r.include && r.file.doc.meta.engine === "duckdb");
+  function cancel() {
+    if (analysis.current)
+      void rpc("cancelAnalysis", { analysisId: analysis.current }).catch(wb.report);
+  }
+  useEffect(
+    () => () => {
+      if (analysis.current)
+        void rpc("cancelAnalysis", { analysisId: analysis.current }).catch(() => {});
+    },
+    [],
+  );
   const [fields, columns] = useState(
     () =>
       previous?.fields
@@ -179,10 +194,11 @@ function Task({
         result(undefined);
         const options = { ...input, sql: statement, limit: 1000 };
         bindQuery(options);
+        if (dataset) analysis.current = crypto.randomUUID();
         result(
           project
             ? await wb.projects.call<QueryResult>("query", options)
-            : await rpc<QueryResult>("query", options),
+            : await rpc<QueryResult>("query", { ...options, analysisId: analysis.current }),
         );
         return;
       }
@@ -212,6 +228,7 @@ function Task({
     } catch (e) {
       fail(asError(e));
     } finally {
+      analysis.current = undefined;
       working(false);
     }
   }
@@ -249,7 +266,9 @@ function Task({
             <p>
               {project
                 ? "Query reviewed register values in data by _id, document, kind, status and field labels."
-                : "Use data for the first file and data2 for the next. Text and PDF rows have a content column. _row gives the source row or page number."}
+                : dataset
+                  ? "DuckDB · Query data, data2 and other attached CSV, TSV or Parquet files. Use _row to trace each result to its source."
+                  : "Use data for the first file and data2 for the next. Text and PDF rows have a content column. _row gives the source row or page number."}
             </p>
             <textarea
               aria-label="SQL statement"
@@ -268,6 +287,11 @@ function Task({
             <div className="rb-row">
               <span className="muted">Read-only · Up to 1,000 rows</span>
               <div className="spacer" />
+              {busy && dataset && (
+                <button className="rb-btn" type="button" onClick={cancel}>
+                  Cancel
+                </button>
+              )}
               <button
                 className="rb-btn primary"
                 type="button"

@@ -6,6 +6,7 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 
 pub fn migrate(db: &Connection) -> Result<()> {
     db.execute_batch(
@@ -124,9 +125,17 @@ fn body(mut v: Value) -> Value {
     });
     v
 }
-fn calculate(store: &Store, p: &Value, s: &Value, spec: &Value, refresh: bool) -> Result<Value> {
-    let (src, table) = source::read(store, p, s, refresh)?;
-    let mut out = table.plot(spec)?;
+fn calculate(
+    store: &Store,
+    p: &Value,
+    s: &Value,
+    spec: &Value,
+    refresh: bool,
+    stop: &CancellationToken,
+) -> Result<Value> {
+    let (src, table) = source::read(store, p, s, refresh, stop)?;
+    let mut out = table.plot(spec, stop)?;
+    ensure!(!stop.is_cancelled(), "Cancelled");
     out["source"] = src;
     ensure!(
         serde_json::to_vec(&out)?.len() <= 8 * 1024 * 1024,
@@ -198,6 +207,10 @@ fn write(store: &Store, p: &Value, action: &str, previous: &Value, value: Value)
 }
 
 pub fn dispatch(store: &Store, p: &Value) -> Result<Value> {
+    dispatch_with(store, p, &CancellationToken::new())
+}
+
+pub(crate) fn dispatch_with(store: &Store, p: &Value, stop: &CancellationToken) -> Result<Value> {
     let action = required(p, "action")?;
     let remote = p["origin"].is_string();
     links::check_scope(store, p)?;
@@ -209,9 +222,9 @@ pub fn dispatch(store: &Store, p: &Value) -> Result<Value> {
     }
     match action {
         "list" => return list(store, p),
-        "preview" => return calculate(store, p, &p["source"], &p["spec"], false),
+        "preview" => return calculate(store, p, &p["source"], &p["spec"], false, stop),
         "create" => {
-            let chart = calculate(store, p, &p["source"], &p["spec"], false)?;
+            let chart = calculate(store, p, &p["source"], &p["spec"], false, stop)?;
             source::verify(store, &chart["source"])?;
             let id = write(store, p, action, &Value::Null, chart)?;
             return render(store, p, &id);
@@ -240,7 +253,7 @@ pub fn dispatch(store: &Store, p: &Value) -> Result<Value> {
         "Chart changed. Reopen it and review the latest version."
     );
     match action {
-        "refresh" => return calculate(store, p, &c["source"], &c["spec"], true),
+        "refresh" => return calculate(store, p, &c["source"], &c["spec"], true, stop),
         "delete" | "dismiss" => {
             ensure!(
                 (action == "dismiss") == (c["status"] == "draft"),
@@ -259,7 +272,7 @@ pub fn dispatch(store: &Store, p: &Value) -> Result<Value> {
             ensure!(c["status"] == "draft", "Choose a draft");
             source::verify(store, &c["source"])?;
             if !p["spec"].is_null() && c["spec"] != p["spec"] {
-                let next = calculate(store, p, &c["source"], &p["spec"], false)?;
+                let next = calculate(store, p, &c["source"], &p["spec"], false, stop)?;
                 source::verify(store, &next["source"])?;
                 c.as_object_mut()
                     .unwrap()
@@ -300,7 +313,7 @@ pub fn dispatch(store: &Store, p: &Value) -> Result<Value> {
                     .context("Provide a chart specification")?
                     .clone(),
             );
-            let next = calculate(store, p, src, &spec, false)?;
+            let next = calculate(store, p, src, &spec, false, stop)?;
             source::verify(store, &next["source"])?;
             c.as_object_mut()
                 .unwrap()
@@ -323,9 +336,10 @@ pub(crate) async fn suggest(
     ensure!(request.len() <= 8000, "Use a shorter chart request");
     let store = job.db().clone();
     let p = job.request.clone();
+    let stop = job.cancel.clone();
     let (src, table, meta) = tokio::task::spawn_blocking(move || -> Result<_> {
-        let (src, table) = source::read(&store, &p, &p["source"], false)?;
-        let v = table.plot(&p["spec"])?;
+        let (src, table) = source::read(&store, &p, &p["source"], false, &stop)?;
+        let v = table.plot(&p["spec"], &stop)?;
         let meta = json!({"columns":v["columns"],"numeric":v["numeric"]}).to_string();
         ensure!(
             meta.len() < 32768,
@@ -351,9 +365,10 @@ User request: {request}"#
     );
     let store = job.db().clone();
     let spec = spec.clone();
+    let stop = job.cancel.clone();
     tokio::task::spawn_blocking(move || {
         source::verify(&store, &src)?;
-        let plot = table.plot(&spec)?;
+        let plot = table.plot(&spec, &stop)?;
         Ok(json!({"spec":plot["spec"],"source":src}))
     })
     .await?

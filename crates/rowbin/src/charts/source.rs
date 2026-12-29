@@ -3,6 +3,30 @@ use crate::{builtin, formats::table, projects, query, store};
 use calc::Data;
 use std::path::PathBuf;
 
+pub(super) enum Input {
+    Table(Data),
+    Dataset(Box<store::Snapshot>, String),
+}
+impl Input {
+    pub(super) fn plot(&self, spec: &Value, stop: &CancellationToken) -> Result<Value> {
+        match self {
+            Self::Table(t) => t.plot(spec),
+            Self::Dataset(s, search) => {
+                let mut summary = crate::analytics::chart(s, spec, search, stop)?;
+                let table = Data {
+                    columns: serde_json::from_value(summary["keys"].take())?,
+                    rows: serde_json::from_value(summary["rows"].take())?,
+                };
+                let mut out = table.plot_rows(&summary["spec"], true)?;
+                out["columns"] = summary["sources"][0]["columns"].take();
+                out["numeric"] = summary["numeric"].take();
+                out["data"]["inputRows"] = summary["total"].take();
+                Ok(out)
+            }
+        }
+    }
+}
+
 fn file_path(store: &Store, p: &Value, s: &Value) -> Result<PathBuf> {
     let path = if let Some(id) = s["fileId"].as_str() {
         links::path(store, id)?
@@ -17,9 +41,10 @@ fn clean_file(
     p: &Value,
     s: &Value,
     refresh: bool,
+    stop: &CancellationToken,
 ) -> Result<(Value, store::Snapshot)> {
     let path = file_path(store, p, s)?;
-    let snap = store.snapshot(&path)?;
+    let snap = store.read_source(&path, stop, s["engine"] == "duckdb")?;
     ensure!(
         !snap.conflict,
         "Resolve conflicts in the source before charting"
@@ -43,11 +68,7 @@ fn clean_file(
         ensure!(p["origin"].is_null(), "MCP requires a range");
         if let Some(pdf) = &snap.pdf {
             let n = *pdf.range(s)?.start();
-            let page = pdf.page(
-                n,
-                &json!({"languages":s["languages"]}),
-                &tokio_util::sync::CancellationToken::new(),
-            )?;
+            let page = pdf.page(n, &json!({"languages":s["languages"]}), stop)?;
             ensure!(page.text.contains(text), "Selection changed");
         } else {
             ensure!(matches!(snap.kind, "md" | "docx" | "txt"), "Choose cells");
@@ -68,6 +89,7 @@ fn result(r: Value, s: &Value, source: &mut Value, refresh: bool) -> Result<Data
         "SQL results were truncated. Filter or aggregate the query before charting."
     );
     let digest = required(&r, "resultHash")?;
+    source["engine"] = r["engine"].clone();
     ensure!(
         refresh || s["resultHash"].is_null() || s["resultHash"] == digest,
         "SQL result changed. Run the query again."
@@ -118,13 +140,23 @@ fn enrichment_scope(store: &Store, p: &Value, proposal: &Value) -> Result<(Value
     Ok((scope, owner))
 }
 
-pub(super) fn read(store: &Store, p: &Value, s: &Value, refresh: bool) -> Result<(Value, Data)> {
+pub(super) fn read(
+    store: &Store,
+    p: &Value,
+    s: &Value,
+    refresh: bool,
+    stop: &CancellationToken,
+) -> Result<(Value, Input)> {
     ensure!(s.is_object(), "Choose a chart source");
     ensure!(
         s["sql"].is_null() || s["sql"].is_string(),
         "Enter a SQL query"
     );
     let query = s["sql"].is_string();
+    ensure!(
+        s["search"].is_null() || (s["search"].is_string() && !query && s["project"].is_null()),
+        "Use SQL WHERE for a query or project chart"
+    );
     if !s["project"].is_null() {
         let id = required(s, "project")?;
         ensure!(
@@ -137,14 +169,14 @@ pub(super) fn read(store: &Store, p: &Value, s: &Value, refresh: bool) -> Result
             let sql = sql_args(s)?;
             src["sql"] = sql["sql"].clone();
             src["limit"] = sql["limit"].clone();
-            let r = query::project(store, &src, &tokio_util::sync::CancellationToken::new())?;
+            let r = query::project(store, &src, stop)?;
             result(r, s, &mut src, refresh)?
         } else {
             let (columns, rows) = projects::table(store, &src)?;
             Data { columns, rows }
         };
         projects::check_access(store, &src)?;
-        return Ok((src, data));
+        return Ok((src, Input::Table(data)));
     }
     let proposal = &s["proposalId"];
     let (scope, owner) = enrichment_scope(store, p, proposal)?;
@@ -167,7 +199,7 @@ pub(super) fn read(store: &Store, p: &Value, s: &Value, refresh: bool) -> Result
         let mut files = vec![];
         let mut query_files = vec![];
         for file in input {
-            let (meta, _) = clean_file(store, p, file, refresh)?;
+            let (meta, _) = clean_file(store, p, file, refresh, stop)?;
             files.push(meta.clone());
             let mut q = meta;
             q["root"] = p["origin"].clone();
@@ -175,17 +207,36 @@ pub(super) fn read(store: &Store, p: &Value, s: &Value, refresh: bool) -> Result
             query_files.push(q);
         }
         args["sources"] = json!(query_files);
+        args["engine"] = s["engine"].clone();
         args["proposalId"] = proposal.clone();
         args["previewOwner"] = owner;
         src["proposalId"] = proposal.clone();
         src["sources"] = json!(files);
         src["name"] = json!("SQL result");
-        let r = query::run(store, &args)?;
+        let r = query::run_with(store, &args, stop)?;
         let data = result(r, s, &mut src, refresh)?;
-        return Ok((src, data));
+        return Ok((src, Input::Table(data)));
     }
     ensure!(s["sources"].is_null(), "Multiple files require a SQL query");
-    let (mut src, snap) = clean_file(store, p, s, refresh)?;
+    let (mut src, snap) = clean_file(store, p, s, refresh, stop)?;
+    if snap.dataset.is_some() || s["engine"] == "duckdb" {
+        ensure!(
+            matches!(snap.kind, "csv" | "parquet")
+                && s["engine"] != "sqlite"
+                && proposal.is_null()
+                && src["range"].is_null()
+                && s["header"] != false,
+            "Use dataset headers and SQL for custom ranges"
+        );
+        let search = s["search"].as_str().unwrap_or("").to_owned();
+        src["search"] = json!(search);
+        src["engine"] = json!("duckdb");
+        return Ok((src, Input::Dataset(Box::new(snap), search)));
+    }
+    ensure!(
+        s["search"].is_null(),
+        "Use a dataset or SQL WHERE to filter a chart"
+    );
     ensure!(
         matches!(snap.kind, "csv" | "xlsx"),
         "Choose a table or SQL result"
@@ -240,7 +291,7 @@ pub(super) fn read(store: &Store, p: &Value, s: &Value, refresh: bool) -> Result
     let rows = rows
         .map(|r| r.into_iter().map(Value::from).collect())
         .collect();
-    Ok((src, Data { columns, rows }))
+    Ok((src, Input::Table(Data { columns, rows })))
 }
 
 pub(super) fn accessible(store: &Store, p: &Value, source: &Value) -> Result<()> {

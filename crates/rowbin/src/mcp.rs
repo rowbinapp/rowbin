@@ -53,8 +53,9 @@ pub fn changes_schema() -> Value {
 pub(crate) fn catalog() -> Vec<Tool> {
     let string = json!({"type":"string"});
     let num = json!({"type":"integer","minimum":0});
-    let data = json!({"path":string,"sheet":string,"range":string,"languages":string,"offset":num,"limit":num,"search":string});
-    let extra = json!({"type":"array","maxItems":11,"items":{"type":"object","required":["path"],"additionalProperties":false,"properties":{"path":string,"sheet":string,"range":string,"languages":string}}});
+    let data = json!({"path":string,"sheet":string,"range":string,"languages":string,"offset":num,"limit":num,"search":string,
+        "sort":string,"descending":{"type":"boolean"},"stats":string,"revision":string,"columnOffset":num});
+    let extra = json!({"type":"array","maxItems":11,"items":{"type":"object","required":["path"],"additionalProperties":false,"properties":{"path":string,"sheet":string,"range":string,"languages":string,"revision":string}}});
     let job = json!({"id":string});
     let builtin = |t: Builtin, mut public: Value, required: &[&str]| {
         public
@@ -78,13 +79,13 @@ pub(crate) fn catalog() -> Vec<Tool> {
         ),
         tool(
             "rowbin_inspect",
-            "Read a file, including embedded and OCR text of PDF pages. Ranges are A1:D12 or 3:8 for lines, paragraphs and pages. A slow PDF read returns pdfPending and id. Poll rowbin_job.",
+            "Read a file. Large CSV/TSV and Parquet return engine=duckdb, readOnly, schema and paged rows. Use offset, limit, search, sort (column), descending, stats (column) and revision. For editable grids use A1:D12, or 3:8 for lines, paragraphs and PDF pages. Slow PDF OCR returns pdfPending and id. Poll rowbin_job.",
             data,
             &["path"],
         ),
         builtin(
             Builtin::Query,
-            json!({"path":string,"sheet":string,"range":string,"languages":string,"limit":num,"additionalFiles":extra}),
+            json!({"path":string,"sheet":string,"range":string,"languages":string,"limit":num,"revision":string,"engine":{"type":"string","enum":["auto","sqlite","duckdb"]},"additionalFiles":extra}),
             &["path", "sql"],
         ),
         tool(
@@ -329,7 +330,7 @@ pub(crate) fn file_request(root: &Path, op: &str, mut p: Value, has_path: bool) 
     }
     if matches!(op, "ask" | "query") {
         let mut sources = vec![
-            json!({"path":p["path"],"root":root,"sheet":p["sheet"],"range":p["range"],"languages":p["languages"]}),
+            json!({"path":p["path"],"root":root,"sheet":p["sheet"],"range":p["range"],"languages":p["languages"],"revision":p["revision"]}),
         ];
         if let Some(extra) = p
             .as_object_mut()
@@ -339,7 +340,7 @@ pub(crate) fn file_request(root: &Path, op: &str, mut p: Value, has_path: bool) 
             ensure!(items.len() <= 11, "Attach up to 11 additional files");
             for item in items {
                 let path = scoped(root, required(item, "path")?)?;
-                sources.push(json!({"path":path,"root":root,"sheet":item["sheet"],"range":item["range"],"languages":item["languages"]}));
+                sources.push(json!({"path":path,"root":root,"sheet":item["sheet"],"range":item["range"],"languages":item["languages"],"revision":item["revision"]}));
             }
         }
         p["sources"] = json!(sources);

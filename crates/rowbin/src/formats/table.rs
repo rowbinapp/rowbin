@@ -54,9 +54,12 @@ pub fn delimiter(data: &[u8]) -> u8 {
     let best = weights.iter().max().unwrap();
     choices[weights.iter().position(|v| v == best).unwrap()]
 }
+pub(crate) fn fits_grid(rows: usize, cols: usize) -> bool {
+    rows.saturating_mul(cols) <= 4_000_000 && rows <= 1_048_576 && cols <= 16384
+}
 fn check_size(rows: usize, cols: usize) -> Result<()> {
     ensure!(
-        rows.saturating_mul(cols) <= 4_000_000 && rows <= 1_048_576 && cols <= 16384,
+        fits_grid(rows, cols),
         "Select a smaller range for analysis (up to 4 million cells)"
     );
     Ok(())

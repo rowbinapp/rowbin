@@ -187,12 +187,21 @@ pub async fn run(job: &Job, action: &Value, chain: Option<&Chain>) -> Result<Val
             if source["sheet"].is_null() {
                 source["sheet"] = action["sheet"].clone();
             }
-            for key in ["search", "offset", "limit"] {
+            for key in [
+                "search",
+                "offset",
+                "limit",
+                "columnOffset",
+                "sort",
+                "descending",
+                "stats",
+            ] {
                 source[key] = action[key].clone();
             }
             super::inspect(job, source, action.get("range")).await
         }
         "propose" if chain.is_some() => {
+            ensure!(source["engine"] != "duckdb", crate::analytics::READ_ONLY);
             let path = crate::store::request_path(&source)?;
             ensure!(
                 crate::formats::kind(&path)? != "pdf",

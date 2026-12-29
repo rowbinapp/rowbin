@@ -29,6 +29,7 @@ export interface EditorApi {
   snapshot: () => Promise<Uint8Array>;
   goToPage?: (page: number) => void;
   exportPdf?: () => void;
+  exportDataset?: () => Promise<void>;
   ocr?: (range?: string) => void;
 }
 export interface EditorProps {
@@ -79,6 +80,7 @@ export class Session {
   generation = 0;
   selection: Selection = {};
   languages?: string;
+  datasetView?: { search: string; sql: string };
   pinned?: { area: Selection; version: number; generation: number };
   notice = "";
   readError = "";
@@ -153,8 +155,7 @@ export class Session {
     }
   }
   async settle() {
-    // PDF contexts reference the immutable disk revision. There is no draft to serialize.
-    if (this.meta.kind === "pdf") return;
+    if (this.meta.kind === "pdf" || this.meta.readOnly) return;
     await this.flush(true);
     for (let i = 0; i < 5 && this.version !== this.written; i++) await this.flush();
     if (this.version !== this.written) throw Error("Finish editing before continuing.");
@@ -165,6 +166,7 @@ export class Session {
     this.meta = meta;
     this.initial = unpack(data);
     this.editor = null;
+    this.datasetView = undefined;
     this.selection = {};
     this.pinned = undefined;
     this.notice = "";

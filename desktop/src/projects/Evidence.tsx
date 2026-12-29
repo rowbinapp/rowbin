@@ -15,7 +15,7 @@ export function Types({ value, change }: { value: string; change: (s: string) =>
   return (
     <select aria-label="File type" value={value} onChange={(e) => change(e.target.value)}>
       <option value="">All types</option>
-      {(["pdf", ...kinds] as Kind[]).map((k) => (
+      {(["pdf", "parquet", ...kinds] as Kind[]).map((k) => (
         <option key={k} value={k}>
           {names[k]}
         </option>

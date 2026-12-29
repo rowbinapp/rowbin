@@ -1,8 +1,9 @@
 import { ChartColumn, ChevronLeft, ChevronRight, Download, Expand } from "lucide-react";
 import Papa from "papaparse";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { basename, type Proposal, type QueryResult, type Row } from "./bridge";
 import type { ChartSource } from "./charts";
+import { exportDataset } from "./datasets";
 import { IconButton, Modal } from "./ui";
 import type { ReviewAction, Workbench } from "./workbench";
 
@@ -68,7 +69,26 @@ export function Result({
   onSave?: () => void;
 }) {
   const [expanded, toggle] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => () => controller.current?.abort(), []);
+  const full = result.engine === "duckdb" && !!source?.sources?.length;
   function download() {
+    if (full && source?.sources) {
+      const abort = new AbortController();
+      controller.current = abort;
+      setSaving(true);
+      void exportDataset(source.sources, result.sql, "Query results.csv", abort.signal)
+        .then((message) => {
+          if (message) wb.say(message);
+        })
+        .catch(wb.report)
+        .finally(() => {
+          controller.current = null;
+          setSaving(false);
+        });
+      return;
+    }
     const csv = Papa.unparse(
       { fields: result.columns, data: result.rows },
       { escapeFormulae: true },
@@ -94,6 +114,7 @@ export function Result({
         wb.openChart({
           source: {
             ...source,
+            engine: result.engine,
             sql: result.sql,
             proposalId: result.proposalId,
             resultHash: result.resultHash,
@@ -115,7 +136,18 @@ export function Result({
         </strong>
         <div className="spacer" />
         {plot}
-        <IconButton label="Save displayed results as CSV" icon={Download} onClick={download} />
+        {full ? (
+          <button
+            type="button"
+            className="rb-btn"
+            onClick={saving ? () => controller.current?.abort() : download}
+          >
+            <Download size={14} />
+            {saving ? "Cancel export" : "Export all rows"}
+          </button>
+        ) : (
+          <IconButton label="Save displayed results as CSV" icon={Download} onClick={download} />
+        )}
         <IconButton label="Expand results" icon={Expand} onClick={() => toggle(true)} />
       </div>
       {result.selectedRows != null && (
@@ -142,13 +174,14 @@ export function Result({
             <button
               type="button"
               className="rb-btn"
+              disabled={saving}
               onClick={() => {
                 toggle(false);
                 download();
               }}
             >
               <Download size={15} />
-              Save as CSV
+              {full ? "Export all rows" : "Save as CSV"}
             </button>
           </div>
         </Modal>

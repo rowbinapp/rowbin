@@ -38,7 +38,7 @@ impl Tool {
     pub fn description(self) -> &'static str {
         match self {
             Self::Query => {
-                "Run read-only SQL over data, data2, etc. _row is the source row or page. PDFs have content, method, confidence. Use selectFor (one-based table number) and return _row to capture selectionId. Pass proposalId to include pending enrichment columns. A pending PDF query returns a job ID."
+                "Run one read-only SELECT on data, data2, etc. Large CSV/TSV and Parquet use embedded DuckDB. Join these with CSV/TSV or Parquet. For other files the default is SQLite. _row is the source row or page. PDFs have content, method, confidence. For editable SQLite tables use selectFor (one-based table number) and return _row for selectionId, or pass proposalId to include pending enrichment columns. A pending PDF query returns a job ID."
             }
             Self::Enrich => {
                 "Propose new columns on one CSV, TSV or worksheet after review. Supply fields, optional instructions in prompt and an optional selectionId from rowbin_query. Query the proposed values using the returned proposalId before applying."
@@ -59,7 +59,7 @@ impl Tool {
     pub fn instructions(self) -> &'static str {
         match self {
             Self::Query => {
-                r#"{"action":"rowbin_query","sql":"SELECT _row,* FROM data LIMIT 10"} runs read-only SQLite. Use SQL for aggregates, counts and comparisons. The first selected row contains headers. data, data2, etc. are selected files in order. _row is the original row, page, line or paragraph. Text is in content."#
+                r#"{"action":"rowbin_query","sql":"SELECT _row,* FROM data LIMIT 10"} runs read-only SQL. Large CSV/TSV and Parquet use DuckDB. For these datasets do not use selectFor, enrich or edit. Other files use SQLite. Use SQL for aggregates, counts and comparisons. The first selected row contains headers. data, data2, etc. are selected files in order. _row is the original row, page, line or paragraph. Text is in content."#
             }
             Self::Enrich => {
                 r#"Use rowbin_enrich to fill new columns for CSV or spreadsheet rows. Follow this order, one JSON object per turn:

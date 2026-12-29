@@ -573,6 +573,13 @@ async fn invoke(rt: &Runtime, g: &Value, name: &str, args: Value) -> Result<Valu
 }
 pub(crate) fn local(rt: &Runtime, p: Value) -> Result<Value> {
     let mut out = execute(rt, &p)?;
+    if matches!(p["op"].as_str(), Some("inspect" | "query" | "chart")) {
+        let current = grant(&rt.store, required(&p, "share")?)?;
+        ensure!(
+            current["version"] == p["shareVersion"],
+            "Permission changed"
+        );
+    }
     mcp::visual::decorate(&rt.store, &p, &mut out);
     Ok(out)
 }

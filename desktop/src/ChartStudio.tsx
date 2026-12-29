@@ -12,6 +12,7 @@ import {
   chart,
   type SavedChart,
 } from "./charts";
+import { cancelAnalysis } from "./datasets";
 import { PlotArea } from "./PlotArea";
 import { Modal } from "./ui";
 import type { Workbench } from "./workbench";
@@ -55,6 +56,25 @@ export function ChartStudio({ wb, request }: { wb: Workbench; request: Request }
   const [agent, ask] = useState(false);
   const [dirty, modified] = useState(false);
   const version = useRef(0);
+  const analysis = useRef<string | undefined>(undefined);
+  const cancelPreview = useCallback(() => {
+    const id = analysis.current;
+    analysis.current = undefined;
+    if (id) void cancelAnalysis(id).catch(() => {});
+  }, []);
+  const calculate = useCallback(
+    async (action: "preview" | "refresh", args: Record<string, unknown>) => {
+      cancelPreview();
+      const analysisId = crypto.randomUUID();
+      analysis.current = analysisId;
+      try {
+        return await chart<ChartPreview>(action, { ...args, analysisId });
+      } finally {
+        if (analysis.current === analysisId) analysis.current = undefined;
+      }
+    },
+    [cancelPreview],
+  );
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const draft = base?.status === "draft";
   const blocked = busy || (!!base?.stale && !refreshing);
@@ -107,9 +127,11 @@ export function ChartStudio({ wb, request }: { wb: Workbench; request: Request }
           };
         } else {
           const f = request.context.files[0];
-          if (!f) throw Error("Open a CSV or workbook first.");
+          if (!f) throw Error("Open a dataset, CSV or workbook first.");
           input = {
             ...(await f.source(f.useSelection)),
+            engine: f.doc.meta.engine,
+            search: f.doc.datasetView?.search,
             kind: f.doc.meta.kind,
             name: f.doc.meta.name,
           };
@@ -117,7 +139,7 @@ export function ChartStudio({ wb, request }: { wb: Workbench; request: Request }
       }
       if (!active) return;
       bind(input);
-      const c = await chart<ChartPreview>("preview", {
+      const c = await calculate("preview", {
         source: input,
         spec: "spec" in request ? request.spec : undefined,
       });
@@ -137,13 +159,15 @@ export function ChartStudio({ wb, request }: { wb: Workbench; request: Request }
       active = false;
       version.current++;
       clearTimeout(timer.current);
+      cancelPreview();
     };
-  }, [request, wb, mark]);
+  }, [request, wb, mark, calculate, cancelPreview]);
 
   function preview(s: ChartSource | undefined, settings?: ChartSpec, fromAgent = false) {
     if (!s) return;
     const n = ++version.current;
     clearTimeout(timer.current);
+    cancelPreview();
     fail("");
     warn("");
     say("");
@@ -153,7 +177,7 @@ export function ChartStudio({ wb, request }: { wb: Workbench; request: Request }
     if (settings) edit(settings);
     timer.current = setTimeout(async () => {
       try {
-        const next = await chart<ChartPreview>("preview", { source: s, spec: settings });
+        const next = await calculate("preview", { source: s, spec: settings });
         if (n !== version.current) return;
         draw(next);
         bind(next.source);
@@ -195,7 +219,7 @@ export function ChartStudio({ wb, request }: { wb: Workbench; request: Request }
     await wb.inbox();
   }
   async function refresh() {
-    const next = await chart<ChartPreview>("refresh", options);
+    const next = await calculate("refresh", options);
     draw(next);
     bind(next.source);
     edit(next.spec);
@@ -269,7 +293,13 @@ export function ChartStudio({ wb, request }: { wb: Workbench; request: Request }
   }
   const workbook = source?.kind === "xlsx" && !source.proposalId && !!plot && !draft && !refreshing;
   const native = workbook && excelRange(plot) && wb.tabs.some((t) => t.path === source.path);
-  const table = !base && source && !source.project && !source.sql && !source.proposalId;
+  const table =
+    !base &&
+    source &&
+    source.engine !== "duckdb" &&
+    !source.project &&
+    !source.sql &&
+    !source.proposalId;
   const reset = () => {
     if (base) mark(base);
     else preview(source);
@@ -355,7 +385,8 @@ export function ChartStudio({ wb, request }: { wb: Workbench; request: Request }
                 change={(next) => preview(next)}
               />
             )}
-            {!plot && !table && (
+            {source?.search && <p className="muted">Rows matching “{source.search}”</p>}
+            {!plot && !table && !busy && (
               <p className="muted">Choose a table, a project view or a complete SQL result.</p>
             )}
           </div>

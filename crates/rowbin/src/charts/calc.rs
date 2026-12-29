@@ -133,6 +133,9 @@ impl Data {
     }
 
     pub fn plot(&self, input: &Value) -> Result<Value> {
+        self.plot_rows(input, false)
+    }
+    pub(super) fn plot_rows(&self, input: &Value, precounted: bool) -> Result<Value> {
         ensure!(
             !self.rows.is_empty() && !self.columns.is_empty(),
             "Choose a table with headers and at least one row"
@@ -274,7 +277,11 @@ impl Data {
             );
             let values = &mut rows[n].1;
             if count {
-                values[0].add(1.0)
+                values[0].add(if precounted {
+                    row.last().and_then(number).context("Missing group count")?
+                } else {
+                    1.0
+                })
             } else {
                 for (idx, y) in indices.iter().zip(values) {
                     if let Some(n) = row.get(*idx).and_then(number) {

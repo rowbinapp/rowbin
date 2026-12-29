@@ -129,6 +129,17 @@ enum Cmd {
         offset: usize,
         #[arg(long, default_value_t = 80)]
         limit: usize,
+        /// Sort dataset rows by this column before paging.
+        #[arg(long)]
+        sort: Option<String>,
+        /// Skip this many dataset columns.
+        #[arg(long, default_value_t = 0)]
+        column_offset: usize,
+        #[arg(long, requires = "sort")]
+        descending: bool,
+        /// Summarize this dataset column across all matching rows.
+        #[arg(long)]
+        stats: Option<String>,
     },
     /// Run a read-only SQL query against data, data2, ... with source _row.
     Query {
@@ -147,6 +158,12 @@ enum Cmd {
         /// Capture physical _row values for a later enrichment.
         #[arg(long)]
         select_for: Option<usize>,
+        /// Use DuckDB for a smaller CSV or TSV too.
+        #[arg(long, value_parser=["auto","duckdb","sqlite"],default_value="auto")]
+        engine: String,
+        /// Stream the complete DuckDB result to a new local CSV.
+        #[arg(long, conflicts_with_all=["limit","select_for","proposal_id"])]
+        export: Option<PathBuf>,
         /// Include pending enrichment columns without changing the file.
         #[arg(long)]
         proposal_id: Option<String>,
@@ -525,11 +542,19 @@ impl Cli {
                 search,
                 offset,
                 limit,
+                sort,
+                descending,
+                stats,
+                column_offset,
             } => {
                 let mut p = source.params("inspect")?;
                 p["offset"] = json!(offset);
                 p["limit"] = json!(limit);
                 p["search"] = json!(search);
+                p["sort"] = json!(sort);
+                p["columnOffset"] = json!(column_offset);
+                p["descending"] = json!(descending);
+                p["stats"] = json!(stats);
                 p
             }
             Cmd::Query {
@@ -540,8 +565,11 @@ impl Cli {
                 limit,
                 select_for,
                 proposal_id,
+                engine,
+                export,
             } => {
-                json!({"op":"query","sql":sql,"sources":sources(file,sheet,range)?,"limit":limit,"selectFor":select_for,"proposalId":proposal_id})
+                let to = export.as_deref().map(absolute).transpose()?;
+                json!({"op":if to.is_some(){"datasetExport"}else{"query"},"sql":sql,"sources":sources(file,sheet,range)?,"limit":limit,"selectFor":select_for,"proposalId":proposal_id,"engine":engine,"to":to})
             }
             Cmd::Ask {
                 prompt,
@@ -636,6 +664,10 @@ impl Cli {
                     "--format and --range on export require a PDF"
                 );
                 let file = call(json!({"op":"open","path":absolute(path)?})).await?;
+                if file["engine"] == "duckdb" {
+                    return call(json!({"op":"datasetExport","sources":[{"path":file["path"],"revision":file["revision"]}],
+                        "view":{},"to":absolute(to)?})).await;
+                }
                 ensure!(
                     file["kind"] == rowbin::formats::kind(to)?,
                     "Use the same output extension"
@@ -827,6 +859,13 @@ impl Cli {
 }
 #[tokio::main(worker_threads = 4)]
 async fn main() -> ExitCode {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("analytics-worker")) {
+        return if rowbin::analytics::main().is_ok() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("pdf-worker")) {
         return match rowbin::pdf::worker::main(&std::env::args().nth(2).unwrap_or_default()) {
             Ok(()) => ExitCode::SUCCESS,

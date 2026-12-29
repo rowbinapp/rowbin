@@ -221,8 +221,8 @@ export function Home({ wb }: { wb: Workbench }) {
             <div>
               <strong>Drop files here to open them</strong>
               <p className="muted">
-                Open PDFs, Word documents, workbooks, Markdown, text or CSV. Scans are recognized on
-                this Mac.
+                Open PDFs, Word documents, workbooks, Markdown, text, CSV or Parquet. Scans are
+                recognized on this Mac.
               </p>
             </div>
             <button type="button" className="rb-btn" onClick={() => wb.run(() => wb.folder())}>
