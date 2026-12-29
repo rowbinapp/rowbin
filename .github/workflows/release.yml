@@ -59,6 +59,7 @@ jobs:
           sudo rm /usr/local/bin/rowbin
           sudo rm -rf /Applications/Rowbin.app
           sudo pkgutil --forget app.rowbin.desktop.local
+      - run: mv target/downloads/SHA256SUMS target/downloads/macOS.sha256
       - uses: actions/upload-artifact@v7
         with:
           name: mac-arm64

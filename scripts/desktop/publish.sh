@@ -21,7 +21,7 @@ files=("${mac[@]}" "${linux[@]}" "${windows[@]}")
 (
   cd downloads
   # A missing, mismatched or stale package must fail before creating a draft.
-  shasum -a 256 "${mac[@]}" | cmp - SHA256SUMS
+  shasum -a 256 "${mac[@]}" | cmp - macOS.sha256
   shasum -a 256 "${linux[@]}" | LC_ALL=C sort | diff -u <(LC_ALL=C sort Linux.sha256) -
   shasum -a 256 "${windows[@]}" | LC_ALL=C sort | diff -u <(LC_ALL=C sort Windows.sha256) -
   shasum -a 256 "${files[@]}" > SHA256SUMS
