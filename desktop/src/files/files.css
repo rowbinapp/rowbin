@@ -1,0 +1,94 @@
+/* File navigation and material shared by the project and local browser. */
+main.canvas {display:flex; flex-direction:column}
+.file-stage {min-height:0; min-width:0; flex:1; position:relative}
+.start.file-landing {max-width:928px; padding:clamp(26px,7vh,78px) clamp(22px,6cqw,60px) 46px}
+.file-landing .welcome-row {align-items:center;flex-wrap:wrap;gap:15px}
+.file-landing .welcome-row h1 {margin-bottom:2px}
+.file-landing .home-actions {gap:8px}
+.file-landing .connections-home {display:flex;align-items:center;flex-wrap:wrap;gap:8px 20px;border-top:1px solid var(--line);padding-top:18px;margin-top:34px}
+.file-landing .connections-home button {font-size:12px;color:var(--dim)}
+.file-landing .connections-home button:hover {color:var(--blue)}
+.file-search,.file-reviews,.file-toolbar,.file-entry,.file-open,.file-actions button,.file-destination,.private-link,.project-files h2,.agent-offer,.scope-project,.sidebar-file {display:flex;align-items:center;gap:9px}
+.file-search,.file-reviews {width:100%;text-align:left;border-radius:9px;min-height:41px;padding:8px 13px}
+.file-search {margin-top:22px;border:1px solid #d8dde5;color:#596270;gap:10px;background:white;box-shadow:0 1px 3px #25395a08}
+.file-search:hover {border-color:#a8b3c2}
+.file-search kbd {margin-left:auto;font-size:11px;background:var(--chrome);color:#596270;border:1px solid var(--line);padding:1px 6px;border-radius:5px}
+.file-reviews {margin-top:11px;background:#fff3e9;color:#883816;font-weight:520}
+.file-reviews:hover {background:#ffebdc}
+.file-landing .new-types {display:flex;flex-wrap:wrap;gap:8px}
+.file-landing .new-types button {display:flex;flex:1 1 130px;align-items:center;gap:9px;justify-content:flex-start;padding:10px 12px;height:auto;min-height:52px;border:1px solid var(--line);border-radius:9px;text-align:left;box-shadow:0 1px 2px #25262e05}
+.file-landing .new-types button:hover {background:var(--chrome);border-color:#c5cbd4}
+.file-landing .new-types .type-art{display:grid;place-content:center;width:29px;height:30px;flex-shrink:0;border-radius:6px;margin:0}
+.file-landing .new-types svg{height:18px;width:18px}
+.file-landing .new-types strong{font-weight:535;font-size:13px;margin:0}
+.file-landing .new-types small{display:none}
+.sidebar-file {gap:0;position:relative}
+.sidebar-file .explorer-line {min-width:0;flex:1;padding-right:28px}
+.sidebar-file>.rb-icon {position:absolute;right:2px;opacity:0}
+.sidebar-file:hover>.rb-icon,.sidebar-file:focus-within>.rb-icon {opacity:1}
+.sidebar-file>.rb-icon:focus-visible {outline-offset:-2px}
+.folder-contents {margin:28px 0 32px}
+.file-toolbar {min-width:0;flex-wrap:wrap;margin-bottom:5px}
+.file-toolbar h2,.project-files .file-toolbar h2 {margin:0;min-width:0;max-width:52%;font-weight:590;font-size:15px}
+.file-toolbar input,.file-toolbar select {max-width:100%;height:30px;padding:2px 9px;border:1px solid #d7dbe2;border-radius:7px;font-size:12px;width:142px;background:white}
+.file-toolbar select {width:min(280px,55%)}
+.folder-contents>p,.project-files section>p {margin-bottom:12px;font-size:12px;user-select:text}
+.folder-list {max-height:clamp(182px,47vh,570px);overflow:auto}
+.file-entry {gap:0;min-width:0;min-height:41px;border-bottom:1px solid #eaecef;padding-right:5px}
+.file-entry:hover,.file-entry:focus-within {background:#f7f8fa}
+.file-entry .rb-icon {color:#636c7a}
+.file-open {min-width:0;flex:1;min-height:40px;text-align:left;gap:10px;padding:6px}
+.file-open>svg,.file-open .tag {flex:none}
+.file-open .ellipsis:first-of-type {font-weight:490;letter-spacing:-.007em}
+.file-open small {margin-left:auto;text-align:right;color:#636c7a;font-size:12px;max-width:43%;direction:rtl}
+.file-open small bdi {direction:ltr}
+.folder-symbol {color:#ad611c;fill:#ffe2ad;stroke-width:1.55}
+.empty-directory {text-align:center;padding:26px;color:var(--dim);border-block:1px solid var(--line)}
+.file-manager,.file-manager form,.file-field,.project-add,.project-add fieldset,.linked-name {display:flex;flex-direction:column;gap:13px;min-width:0}
+.file-location {user-select:text;overflow-wrap:anywhere;color:#4d5869;font-size:12px;padding:9px 11px;background:var(--chrome);border-radius:6px}
+.file-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.file-actions button {padding:11px 12px;border:1px solid var(--line);border-radius:7px;font-weight:520}
+.file-actions button:hover:not(:disabled){background:var(--chrome)}
+.file-actions button:disabled,.linked-name:disabled {opacity:.55;cursor:default}
+.file-manager .rb-btn.danger {background:#ae2b1c;color:white;border-color:#ae2b1c}
+.file-field {gap:6px;font-weight:545}
+.file-field :is(input,textarea,select){width:100%;border:1px solid #cdd3dd;border-radius:7px;padding:8px 10px;background:white;font-size:13px;font-weight:410;line-height:1.45}
+.file-field textarea {resize:vertical;min-height:74px}
+.file-destination {justify-content:space-between}
+.file-destination .rb-btn {flex:none}
+.file-manager .modal-actions,.project-add .modal-actions {margin-top:5px}
+.project-files {min-height:0;overflow:auto;flex:1;padding:22px 3px 45px}
+.project-files section+section {margin-top:28px}
+.private-links h2 {font-size:15px;font-weight:580;margin-bottom:7px}
+.private-link {padding:10px 0;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.linked-name {flex:1 0 145px;gap:1px;text-align:left}
+.linked-name strong {font-weight:535}
+.linked-name small {font-size:12px;color:var(--dim)}
+.linked-name:hover:not(:disabled){color:var(--blue)}
+.project-add ul {margin:0;padding:8px 12px;max-height:135px;overflow:auto;background:var(--chrome);border-radius:7px;list-style:none}
+.project-add li {padding:2px 0;font-size:12px}
+.project-add fieldset {padding:0;border:0;margin:0;gap:3px}
+.project-add legend {font-weight:550;padding:0}
+.project-add fieldset label,.scope-project {display:flex;align-items:center;gap:7px;margin-top:10px}
+.project-add fieldset p {color:var(--dim);font-size:12px;margin-left:22px}
+.project-add input,.scope-project input {margin:0;accent-color:var(--rowbin-accent)}
+.agent-offer {flex:none;gap:13px;padding:11px 20px;flex-wrap:wrap;border-bottom:1px solid #d9e6f9;background:#f2f7ff}
+.agent-offer>div {min-width:0;flex:1 1 180px;display:flex;align-items:baseline;gap:3px 10px;flex-wrap:wrap}
+.agent-offer strong {max-width:100%;color:#1d3859;font-weight:580}
+.agent-offer span {color:#415776;font-size:12px}
+.agent-offer>.link {color:#385680;font-size:12px;padding:6px}
+.rb-modal:has(>.agent-setup) {width:min(860px,94vw)}
+.rb-modal>.agent-setup h3 {font-size:15px}
+@container (max-width:620px){
+ .file-landing .home-actions,.file-landing .welcome-row {max-width:100%;flex-shrink:1}
+ .file-landing .welcome-row .rb-btn {height:32px;padding:0 10px}
+ .file-landing .welcome-row kbd {display:none}
+ .file-toolbar input {width:115px}
+ .agent-offer {padding:9px 12px;gap:6px 9px}
+ .agent-offer>div {flex-basis:120px}
+ .agent-offer span {display:none}
+ .private-link .linked-name {flex-basis:100%}
+ .file-open small {max-width:29%}
+ .project-page .project-title {flex-wrap:wrap}
+ .project-page .project-tabs {overflow-x:auto;flex-shrink:0}
+}

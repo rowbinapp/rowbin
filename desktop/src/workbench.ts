@@ -12,11 +12,13 @@ import {
   type OpenFile,
   type Proposal,
   pack,
+  readable,
   rpc,
   type Settings,
 } from "./bridge";
 import type { ChartRequest, ChartSummary } from "./charts";
 import { copyLink, navigateLink } from "./deepLinks";
+import { FileTools, selection } from "./files/model";
 import { ProjectSpace } from "./projects/model";
 import { Session } from "./session";
 import { fullWorkspace, type WorkspaceFeatures } from "./workspaceFeatures";
@@ -48,6 +50,7 @@ export class Workbench {
   private loading: Promise<void> = Promise.resolve();
   readonly tabs: Session[] = [];
   readonly projects = new ProjectSpace(this);
+  readonly fileTools = new FileTools(this);
   private questions: Decision[] = [];
   active: Session | null = null;
   recent: FileItem[] = [];
@@ -67,6 +70,11 @@ export class Workbench {
     return this.workspace.tools;
   }
   private featureRevision = 0;
+  async saveCopyOnAdd(value: boolean) {
+    const saved = await rpc<boolean>("setSettings", { name: "copyOnAdd", value });
+    if (this.settings) this.settings = { ...this.settings, copyOnAdd: saved };
+    this.notify();
+  }
   async saveOcrLanguages(value: string | null) {
     const saved = await rpc<string>("setSettings", { name: "ocrLanguages", value });
     if (this.settings) {
@@ -129,6 +137,7 @@ export class Workbench {
       this.preferences ||
       this.history ||
       this.menu ||
+      this.fileTools.dialog ||
       this.projects.modal ||
       this.projects.evidence ||
       document.querySelector("dialog[open]");
@@ -265,11 +274,13 @@ export class Workbench {
     this.notify();
   };
   private persistSession() {
-    if (import.meta.env.MODE === "desktop_test" || import.meta.env.MODE === "desktop_native_test")
-      return;
+    if (import.meta.env.MODE === "desktop_native_test") return;
     try {
       const payload = {
         tabs: this.tabs.map((t) => t.path),
+        fileIds: Object.fromEntries(
+          this.tabs.filter((t) => t.meta.fileId).map((t) => [t.path, t.meta.fileId]),
+        ),
         active: this.active?.path ?? "",
         directory: this.directory,
       };
@@ -279,13 +290,13 @@ export class Workbench {
     }
   }
   private async restoreSession() {
-    if (
-      import.meta.env.MODE === "desktop_test" ||
-      import.meta.env.MODE === "desktop_native_test" ||
-      this.tabs.length > 0
-    )
-      return;
-    let saved: { tabs?: string[]; active?: string; directory?: string } | null = null;
+    if (import.meta.env.MODE === "desktop_native_test" || this.tabs.length > 0) return;
+    let saved: {
+      tabs?: string[];
+      active?: string;
+      fileIds?: Record<string, string>;
+      directory?: string;
+    } | null = null;
     try {
       const raw = localStorage.getItem("rowbinSession");
       if (raw) saved = JSON.parse(raw);
@@ -304,27 +315,31 @@ export class Workbench {
       }
     }
     const paths = Array.isArray(saved.tabs) ? saved.tabs : [];
+    let active = saved.active;
     for (const path of paths) {
       if (typeof path !== "string" || !path) continue;
       if (this.tabs.some((t) => t.path === path)) continue;
       try {
-        const file = await rpc<OpenFile>("open", { path });
+        const id = saved.fileIds?.[path];
+        const file = await rpc<OpenFile>("open", {
+          path,
+          fileId: typeof id === "string" ? id : undefined,
+        });
+        if (saved.active === path) active = file.path;
         this.attach(file);
       } catch {
         // Skip files that are no longer available without interrupting startup.
       }
     }
-    if (saved.active) {
-      const match = this.tabs.find((t) => t.path === saved.active);
+    if (active) {
+      const match = this.tabs.find((t) => t.path === active);
       if (match) this.select(match);
     }
     this.persistSession();
   }
   async connect() {
     await this.run(this.setup);
-    // New profiles start in workspace setup. Older profiles have no feature setting.
-    if (this.settings && this.settings.workspaceFeatures?.onboarded !== false)
-      await this.restoreSession();
+    if (this.settings) await this.restoreSession();
     this.initializing = false;
     this.notify();
     const stop = await bindNative(
@@ -414,6 +429,7 @@ export class Workbench {
     }
   }
   private moveCursor?: number;
+  private fileCursor?: number;
   async inbox() {
     const {
       waiting,
@@ -422,6 +438,8 @@ export class Workbench {
       hasSavedCharts = false,
       moves,
       moveCursor,
+      fileCursor,
+      changes,
       running = 0,
     } = await rpc<{
       waiting: number;
@@ -429,13 +447,26 @@ export class Workbench {
       pending: string[];
       charts?: ChartSummary[];
       hasSavedCharts?: boolean;
-      moves: { from: string; to: string; revision: string }[];
+      moves: { from: string; to: string; revision: string; fileId?: string }[];
       moveCursor: number;
-    }>("inbox", { afterMove: this.moveCursor });
+      fileCursor: number;
+      changes: { action: string; fileId: string }[];
+    }>("inbox", { afterMove: this.moveCursor, afterFile: this.fileCursor });
+    if (fileCursor > (this.fileCursor ?? -1)) {
+      this.fileCursor = fileCursor;
+      if (changes.length) {
+        this.fileTools.revision++;
+        this.notify();
+      }
+    }
     if (moveCursor > (this.moveCursor ?? -1)) {
       this.moveCursor = moveCursor;
       for (const move of moves) {
-        const doc = this.tabs.find((t) => t.path === move.from);
+        const doc = this.tabs.find(
+          (t) =>
+            t.path === move.from &&
+            (!move.fileId || !t.meta.fileId || t.meta.fileId === move.fileId),
+        );
         if (!doc) continue;
         if (
           doc.version !== doc.written ||
@@ -449,7 +480,8 @@ export class Workbench {
             path: move.to,
             name: basename(move.to),
           };
-          doc.notice = "Moved by an MCP client.";
+          doc.notice = "File moved. This tab now follows the new location.";
+          this.persistSession();
         }
         this.notify();
       }
@@ -494,11 +526,17 @@ export class Workbench {
     if (!paths.length) return;
     this.loading = this.loading.then(() =>
       this.run(async () => {
+        const other = new Set<string>();
         for (const path of paths) {
           try {
             const existing = this.tabs.find((t) => t.path === path);
             if (existing) {
               this.select(existing);
+              continue;
+            }
+            if (!readable(path)) {
+              const meta = await this.fileTools.status(path);
+              other.add(meta.path);
               continue;
             }
             const file = await rpc<OpenFile>("open", { path });
@@ -510,6 +548,11 @@ export class Workbench {
               this.report(e);
             }
           }
+        }
+        if (other.size === 1) {
+          this.fileTools.manage({ path: [...other][0], supported: false });
+        } else if (other.size) {
+          this.fileTools.show({ type: "selection", resource: selection([...other]) });
         }
         await this.updateRecent();
       }),
@@ -530,7 +573,7 @@ export class Workbench {
     this.notify();
     if (doc.meta.dirty) this.say(`Recovered the draft of ${doc.meta.name}`);
   }
-  openFiles = () => this.run(async () => this.open(await chooseFiles()));
+  openFiles = () => this.run(async () => this.open(await chooseFiles(true)));
   folder = async (path?: string) => {
     const dir = path ?? (await chooseFolder());
     if (!dir) return;
@@ -553,7 +596,7 @@ export class Workbench {
       )
     );
   }
-  private async updateRecent() {
+  async updateRecent() {
     let changed = false;
     const recent = await rpc<FileItem[]>("recent");
     if (!this.sameFiles(this.recent, recent)) {
@@ -575,6 +618,21 @@ export class Workbench {
       }
     }
     if (changed) this.notify();
+  }
+  clearFolder = () => {
+    this.directory = "";
+    this.files = [];
+    this.persistSession();
+    this.notify();
+  };
+  async followMove(from: string, to: string, revision: string) {
+    const doc = this.tabs.find((t) => t.path === from);
+    if (doc && doc.meta.revision === revision && doc.written === doc.version) {
+      doc.meta = { ...doc.meta, path: to, name: basename(to) };
+      this.persistSession();
+    }
+    if (this.fileTools.offer?.paths.includes(from)) this.fileTools.suggest();
+    await this.fileTools.refresh();
   }
   private async target(path: string) {
     if (this.tabs.some((t) => t.path === path))
@@ -598,6 +656,7 @@ export class Workbench {
       this.attach(
         await rpc<OpenFile>("create", { path, expected, data: bytes ? pack(bytes) : undefined }),
       );
+      this.fileTools.suggest(selection([path]));
       await this.updateRecent();
     });
   save = (doc = this.active, as = false) =>
@@ -626,6 +685,8 @@ export class Workbench {
         const expected = await this.target(dest);
         if (expected === null) return;
         await doc.save(dest, expected);
+        this.persistSession();
+        this.fileTools.suggest(selection([doc.path]));
       } else await doc.save();
       await this.updateRecent();
       this.say(
@@ -637,7 +698,7 @@ export class Workbench {
   private async discard(doc: Session) {
     clearTimeout(doc.timer);
     await doc.pending.catch(() => {});
-    await rpc("discard", { path: doc.path, revision: doc.meta.revision });
+    await rpc("discard", { path: doc.path, fileId: doc.meta.fileId, revision: doc.meta.revision });
   }
   close = (doc: Session) =>
     this.run(async () => {
@@ -660,6 +721,9 @@ export class Workbench {
       const index = this.tabs.indexOf(doc);
       if (index < 0) return;
       this.tabs.splice(index, 1);
+      const offer = this.fileTools.offer;
+      if (offer && !offer.context && offer.paths.includes(doc.path))
+        this.fileTools.offer = undefined;
       doc.dispose();
       if (this.active === doc) this.active = this.tabs[index] ?? this.tabs.at(-1) ?? null;
       this.persistSession();
@@ -681,7 +745,11 @@ export class Workbench {
         return;
       clearTimeout(doc.timer);
       await doc.pending.catch(() => {});
-      const file = await rpc<OpenFile>("reload", { path: doc.path, revision: doc.meta.revision });
+      const file = await rpc<OpenFile>("reload", {
+        path: doc.path,
+        fileId: doc.meta.fileId,
+        revision: doc.meta.revision,
+      });
       doc.replace(file);
       if (file.dirty) this.say("Loaded the newer working copy from another editor.");
     });
@@ -690,6 +758,7 @@ export class Workbench {
     const current = doc.version;
     const result = await rpc<OpenFile>("edit", {
       path: doc.path,
+      fileId: doc.meta.fileId,
       revision: doc.meta.revision,
       changes,
     });
@@ -727,6 +796,7 @@ export class Workbench {
     await doc.settle();
     await rpc("restoreVersion", {
       path: doc.path,
+      fileId: doc.meta.fileId,
       revision: doc.meta.revision,
       localVersion: doc.meta.localVersion,
       version,

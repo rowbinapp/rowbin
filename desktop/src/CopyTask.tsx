@@ -1,3 +1,4 @@
+import "./actions.css";
 import { Copy, Plug } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Intent } from "./actionScope";
@@ -21,27 +22,34 @@ type Reference = {
   epoch?: number;
   view?: string;
 };
-function instructions(action: Intent, ref: Reference) {
-  const rules = ref.project
-    ? [
-        "Start with rowbin_project. Check the project version and epoch before acting. Use only the referenced project and view. Read records with rowbin_project_records and verify evidence with rowbin_project_passage.",
-        action === "view"
-          ? "Request a saved view with rowbin_project_create_view."
-          : action === "summary"
-            ? "Propose an overview update with rowbin_project_update_page."
-            : action === "enrich" || action === "extract"
-              ? "Show sample field values with evidence first. Wait for my approval before making changes with rowbin_project_layout or rowbin_project_manual. Preserve existing fields and values."
-              : "Cite the source documents.",
-      ]
-    : [
-        "Use rowbin_inspect on the relative paths below. Pass sheet, range and languages when present. Check each returned revision before acting. Use only the referenced content.",
-        ref.sources?.some((s) => s.firstCharacter)
-          ? "Character bounds are one-based and inclusive within the first and last referenced line, paragraph or page."
-          : "",
-        action === "transform" || action === "enrich"
-          ? "Use rowbin_propose to suggest edits for my review. Leave originals untouched."
-          : "Cite the source locations.",
-      ];
+type TaskAction = Intent | "organize";
+function instructions(action: TaskAction, ref: Reference) {
+  const rules =
+    action === "organize"
+      ? [
+          "Start with rowbin_status on each relative path. Verify the revisions before acting and use only those files.",
+          "Use rowbin_inspect only on supported documents when needed. Ask before moving, duplicating or trashing files. Return a summary of proposed changes.",
+        ]
+      : ref.project
+        ? [
+            "Start with rowbin_project. Check the project version and epoch before acting. Use only the referenced project and view. Read records with rowbin_project_records and verify evidence with rowbin_project_passage.",
+            action === "view"
+              ? "Request a saved view with rowbin_project_create_view."
+              : action === "summary"
+                ? "Propose an overview update with rowbin_project_update_page."
+                : action === "enrich" || action === "extract"
+                  ? "Show sample field values with evidence first. Wait for my approval before making changes with rowbin_project_layout or rowbin_project_manual. Preserve existing fields and values."
+                  : "Cite the source documents.",
+          ]
+        : [
+            "Use rowbin_inspect on the relative paths below. Pass sheet, range and languages when present. Check each returned revision before acting. Use only the referenced content.",
+            ref.sources?.some((s) => s.firstCharacter)
+              ? "Character bounds are one-based and inclusive within the first and last referenced line, paragraph or page."
+              : "",
+            action === "transform" || action === "enrich"
+              ? "Use rowbin_propose to suggest edits for my review. Leave originals untouched."
+              : "Cite the source locations.",
+          ];
   return [
     `Use the Rowbin MCP connection ${JSON.stringify(ref.connection)}. Use your own reasoning without calling Rowbin's AI providers.`,
     `Requested action · ${action}`,
@@ -67,7 +75,7 @@ export function CopyTask({
   onCopied,
 }: {
   wb: Workbench;
-  action: Intent;
+  action: TaskAction;
   grants: Share[];
   scope: () => Promise<object>;
   goal: string;

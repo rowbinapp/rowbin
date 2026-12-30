@@ -1,4 +1,5 @@
 import { Check, History, Pause, Play, RefreshCw, Search, Settings2, Sparkles } from "lucide-react";
+import { ProjectFiles } from "../files/ProjectFiles";
 import { IconButton } from "../ui";
 import type { Project, ProjectSpace } from "./model";
 import { ProjectMark, projectPages, ScanLabel } from "./Navigation";
@@ -78,7 +79,10 @@ export default function ProjectPage({ hub, project }: { hub: ProjectSpace; proje
           <ProjectMark item={project} large />
           <h1 title={project.name}>{project.name}</h1>
           <span className="spacer" />
-          {hub.wb.features.register && (
+          <button type="button" className="rb-btn" onClick={() => hub.wb.fileTools.add(project)}>
+            Add files
+          </button>
+          {hub.page !== "files" && hub.wb.features.register && (
             <button
               type="button"
               className="rb-btn primary"
@@ -123,7 +127,9 @@ export default function ProjectPage({ hub, project }: { hub: ProjectSpace; proje
             </button>
           </div>
         )}
-        {overview ? (
+        {hub.page === "files" ? (
+          <ProjectFiles hub={hub} project={project} />
+        ) : overview ? (
           <Overview hub={hub} project={project} />
         ) : (
           <Register key={hub.page + hub.view} hub={hub} project={project} />

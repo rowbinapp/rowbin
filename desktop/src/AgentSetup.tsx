@@ -106,10 +106,18 @@ type Stage = "choose" | "review" | "results";
 export function AgentSetup({
   wb,
   close,
+  initialRoot = "",
+  otherTypes = false,
+  selectionRoots,
+  project,
   back,
 }: {
   wb: Workbench;
   close: () => void;
+  initialRoot?: string;
+  otherTypes?: boolean;
+  selectionRoots?: string[];
+  project?: string;
   back?: () => void;
 }) {
   const [stage, show] = useState<Stage>("choose");
@@ -134,7 +142,14 @@ export function AgentSetup({
       update(shares);
       edit(
         (prev) =>
-          prev ?? { root: "", policy: shares.defaults, commands: [], servers: [], projects: [] },
+          prev ?? {
+            root: initialRoot,
+            otherFiles: false,
+            policy: shares.defaults,
+            commands: [],
+            servers: [],
+            projects: [],
+          },
       );
       setChosen((prev) => prev.filter((id) => found.some((a) => a.id === id)));
     } catch (e) {
@@ -142,7 +157,7 @@ export function AgentSetup({
     } finally {
       wait(false);
     }
-  }, []);
+  }, [initialRoot]);
   useEffect(() => {
     void discover();
   }, [discover]);
@@ -275,15 +290,66 @@ export function AgentSetup({
               <div className="agent-scope">
                 <strong>Shared folder</strong>
                 <p>Includes supported files in subfolders and local drafts.</p>
+                {otherTypes && !draft.otherFiles && (
+                  <p>
+                    To include this file type, enable <strong>Organize other file types</strong>{" "}
+                    under Advanced permissions. This applies to the whole folder.
+                  </p>
+                )}
+                {selectionRoots && selectionRoots.length > 1 && !project && (
+                  <p>
+                    These files are in different folders. Choose which folder to share. You can
+                    connect another one later.
+                  </p>
+                )}
+                {selectionRoots && list?.items.some((s) => s.root === draft.root) && (
+                  <button
+                    className="link"
+                    type="button"
+                    onClick={() => {
+                      close();
+                      wb.configure("access");
+                    }}
+                  >
+                    Review existing connections
+                  </button>
+                )}
                 <button type="button" className="rb-btn" disabled={picking} onClick={choose}>
                   <FolderOpen size={15} />
                   {draft.root ? "Change folder" : "Choose folder"}
                 </button>
                 {draft.root && <code>{draft.root}</code>}
+                {project && initialRoot && draft.root === initialRoot && (
+                  <label className="scope-project">
+                    <input
+                      type="checkbox"
+                      checked={draft.projects.includes(project)}
+                      onChange={(e) =>
+                        edit({
+                          ...draft,
+                          projects: e.target.checked
+                            ? [...draft.projects, project]
+                            : draft.projects.filter((id) => id !== project),
+                        })
+                      }
+                    />
+                    Include project records and pages
+                  </label>
+                )}
+                {project && !initialRoot && (
+                  <p>
+                    Choose a folder explicitly. Sharing project data requires a folder containing
+                    all project roots. Local links stay private.
+                  </p>
+                )}
                 <div className="agent-rules">
                   <strong>How agents can help</strong>
-                  {list &&
-                  Object.keys(list.defaults).some((k) => list.defaults[k] !== draft.policy[k]) ? (
+                  {draft.otherFiles ||
+                  draft.projects.length > 0 ||
+                  (list &&
+                    Object.keys(list.defaults).some(
+                      (k) => list.defaults[k] !== draft.policy[k],
+                    )) ? (
                     <Summary draft={draft} wb={wb} />
                   ) : (
                     <>

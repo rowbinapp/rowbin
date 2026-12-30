@@ -69,7 +69,7 @@ test("project overview, local search, evidence navigation and page persistence",
   await expect(dialog.getByText("Resume", { exact: true })).toBeVisible();
   await dialog.getByText("Remove", { exact: true }).click();
   await page.getByRole("button", { name: "Remove project", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Workspace" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Files" })).toBeVisible();
   expect(desktop.read(join(desktop.home, "May invoice.md"))).toContain("Acme");
 });
 

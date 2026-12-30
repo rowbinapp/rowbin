@@ -32,6 +32,7 @@ export function WorkspaceSetup({
   onboarding?: boolean;
 }) {
   const [draft, edit] = useState(wb.workspace);
+  const [copy, setCopy] = useState(!!wb.settings?.copyOnAdd);
   const [busy, wait] = useState(false);
   const [error, fail] = useState("");
   const [notice, explain] = useState("");
@@ -54,6 +55,7 @@ export function WorkspaceSetup({
     wait(true);
     fail("");
     try {
+      if (!onboarding && copy !== !!wb.settings?.copyOnAdd) await wb.saveCopyOnAdd(copy);
       await wb.saveFeatures(value, next);
       if (!onboarding && wb.preferences === "features") wb.configure();
     } catch (e) {
@@ -161,6 +163,23 @@ export function WorkspaceSetup({
             </select>
           </label>
           {switches}
+          <label className="workspace-switch">
+            <span>
+              <strong>Copy files into projects by default</strong>
+              <small>
+                Otherwise files outside project folders are linked in place. You can change this
+                each time.
+              </small>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              aria-checked={copy}
+              checked={copy}
+              disabled={busy}
+              onChange={(e) => setCopy(e.target.checked)}
+            />
+          </label>
         </>
       )}
       {error && (

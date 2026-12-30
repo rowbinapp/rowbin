@@ -149,6 +149,7 @@ export class Session {
       const state = await rpc<Partial<Meta>>("draft", {
         path,
         revision,
+        fileId: this.meta.fileId,
         base: this.meta.base,
         data: pack(bytes),
       });
@@ -176,6 +177,7 @@ export class Session {
   replace(opened: OpenFile) {
     clearTimeout(this.timer);
     const { data, ...meta } = opened;
+    if (this.meta?.path === meta.path) meta.fileId ??= this.meta.fileId;
     this.meta = meta;
     this.initial = unpack(data);
     this.editor = null;
@@ -212,6 +214,7 @@ export class Session {
     }
     const result = await rpc<Meta>("save", {
       path: this.path,
+      fileId: this.meta.fileId,
       revision: this.meta.revision,
       to,
       expected,
@@ -227,7 +230,7 @@ export class Session {
     const before = this.meta;
     const { path, revision: rev } = before;
     const generation = this.generation;
-    const stat = await rpc<Meta>("stat", { path: this.path });
+    const stat = await rpc<Meta>("stat", { path: this.path, fileId: before.fileId });
     if (!this.alive || this.meta !== before || this.path !== path || this.generation !== generation)
       return;
     if (this.readError) {

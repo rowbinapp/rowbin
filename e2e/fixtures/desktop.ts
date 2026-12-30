@@ -30,7 +30,7 @@ type Message = Record<string, unknown>;
 function request<T>(path: string, body: Message): Promise<T> {
   return new Promise((done, fail) => {
     const socket = createConnection({ path });
-    const data = Buffer.from(JSON.stringify({ v: 8, body }));
+    const data = Buffer.from(JSON.stringify({ v: 9, body }));
     const header = Buffer.alloc(4);
     header.writeUInt32BE(data.length);
     let buf = Buffer.alloc(0);
@@ -51,7 +51,7 @@ function request<T>(path: string, body: Message): Promise<T> {
 class Desktop {
   readonly cli = cli;
   home = mkdtempSync(join(testBase, "rowbin-ui-"));
-  socket = join(this.home, "workspace-v8.sock");
+  socket = join(this.home, "workspace-v9.sock");
   env: NodeJS.ProcessEnv = { ...process.env, ROWBIN_HOME: this.home };
   paths: string[] = [];
   saveTo = "";
@@ -118,16 +118,26 @@ class Desktop {
       return this.rpc(message);
     });
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: "Welcome to Rowbin" })).toBeVisible();
-    if (firstRun) return;
-    await page.getByRole("button", { name: "Skip setup" }).click();
-    await expect(page.getByRole("heading", { name: "Workspace" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Files", exact: true })).toBeVisible();
+    if (firstRun) {
+      await page.getByRole("button", { name: "Setup guide", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Welcome to Rowbin" })).toBeVisible();
+    }
   }
 }
-export const test = base.extend<{ desktop: Desktop; firstRun: boolean; isolatedAgents: boolean }>({
+export const test = base.extend<{
+  desktop: Desktop;
+  firstRun: boolean;
+  isolatedAgents: boolean;
+  restoreTabs: boolean;
+}>({
   firstRun: [false, { option: true }],
   isolatedAgents: [false, { option: true }],
-  desktop: async ({ page, firstRun, isolatedAgents }, use, info) => {
+  restoreTabs: [false, { option: true }],
+  desktop: async ({ page, firstRun, isolatedAgents, restoreTabs }, use, info) => {
+    // Most cases deliberately reload onto Home. Exercise normal persistence
+    // and only clear the saved tab list before the next page load.
+    if (!restoreTabs) await page.addInitScript(() => localStorage.removeItem("rowbinSession"));
     const workspace = new Desktop(page);
     if (isolatedAgents)
       workspace.env = {

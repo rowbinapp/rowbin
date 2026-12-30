@@ -10,6 +10,18 @@ import "./connections.css";
 export function Welcome({ wb }: { wb: Workbench }) {
   return (
     <div className="connections-home">
+      {wb.settings?.workspaceFeatures?.onboarded === false && (
+        <button
+          className="link"
+          type="button"
+          onClick={() => {
+            wb.setupStep = "workspace";
+            wb.notify();
+          }}
+        >
+          Setup guide
+        </button>
+      )}
       <button type="button" className="link" onClick={() => wb.configure("features")}>
         Customize workspace
       </button>
@@ -100,6 +112,7 @@ export function Access({ wb }: { wb: Workbench }) {
     edit({
       client: s.client,
       root: s.root,
+      otherFiles: s.otherFiles,
       policy: s.policy,
       id: s.id,
       name: s.name,
