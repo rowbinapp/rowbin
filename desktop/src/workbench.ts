@@ -113,6 +113,7 @@ export class Workbench {
     this.notify();
   };
   drafts: ChartSummary[] = [];
+  hasSavedCharts = false;
   copyLink = (target: Record<string, unknown>) => this.run(() => copyLink(this, target));
   navigateLink = (url: string) => this.run(() => navigateLink(this, url));
   private incoming = Promise.resolve();
@@ -418,6 +419,7 @@ export class Workbench {
       waiting,
       pending,
       charts = [],
+      hasSavedCharts = false,
       moves,
       moveCursor,
       running = 0,
@@ -426,6 +428,7 @@ export class Workbench {
       running?: number;
       pending: string[];
       charts?: ChartSummary[];
+      hasSavedCharts?: boolean;
       moves: { from: string; to: string; revision: string }[];
       moveCursor: number;
     }>("inbox", { afterMove: this.moveCursor });
@@ -455,9 +458,13 @@ export class Workbench {
       pending.length !== this.pending.length || pending.some((id, i) => this.pending[i]?.id !== id);
     if (changed) this.pending = await rpc<Proposal[]>("proposals");
     const chartChange =
+      hasSavedCharts !== this.hasSavedCharts ||
       charts.length !== this.drafts.length ||
       charts.some((c, i) => c.id !== this.drafts[i]?.id || c.version !== this.drafts[i]?.version);
-    if (chartChange) this.drafts = charts;
+    if (chartChange) {
+      this.hasSavedCharts = hasSavedCharts;
+      this.drafts = charts;
+    }
     if (changed || chartChange || this.waiting !== waiting || this.running !== running) {
       this.running = running;
       this.waiting = waiting;

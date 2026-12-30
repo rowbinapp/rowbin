@@ -541,7 +541,11 @@ body {
 .first-use > svg {
   color: var(--dim);
 }
-.home-charts { margin-top: 14px; }
+.home-actions {
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
 .new-types {
   display: grid;
   grid-auto-flow: column;
@@ -790,6 +794,11 @@ body.dropping .drop-hint {
   }
   .welcome-row h1 {
     font-size: 27px;
+  }
+  .welcome-row:has(.home-actions button + button) {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 14px;
   }
   .welcome-row .rb-btn kbd {
     display: none;

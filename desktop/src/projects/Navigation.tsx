@@ -1,7 +1,6 @@
 import {
   ArrowRight,
   BookOpen,
-  ChartColumn,
   ChevronRight,
   Files,
   FolderClosed,
@@ -11,7 +10,6 @@ import {
   Layers3,
   LockKeyhole,
   Plus,
-  ReceiptText,
   Search,
   SlidersHorizontal,
   Table2,
@@ -93,16 +91,6 @@ export function ProjectNavigation({ wb }: { wb: Workbench }) {
         <Search size={16} />
         Search<kbd>{shortcut("K")}</kbd>
       </button>
-      {wb.features.charts && (
-        <button
-          type="button"
-          className="explorer-line"
-          onClick={() => wb.openChart({ library: true })}
-        >
-          <ChartColumn size={16} />
-          Charts
-        </button>
-      )}
       {line("inbox", "Review inbox", InboxIcon, hub.inbox, hub.count + wb.reviewCount)}
       <div className="rb-row side-heading">
         <button
@@ -202,15 +190,6 @@ export function ProjectHome({ wb }: { wb: Workbench }) {
           Projects
         </h2>
         <div className="spacer" />
-        {wb.features.invoices && wb.workspace.format !== "invoices" && (
-          <button
-            type="button"
-            className="link rb-row"
-            onClick={() => hub.open({ type: "create", starter: "invoices" })}
-          >
-            <ReceiptText size={14} /> New invoice register
-          </button>
-        )}
         {!!hub.list.length && wb.workspace.format !== "coordination" && (
           <button type="button" className="link rb-row" onClick={start}>
             <Plus size={13} />

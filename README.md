@@ -84,8 +84,8 @@ The build puts the app, CLI, sample files, DMG and PKG in `release/`.
    register starter, spreadsheet creation and charts. Adjust the suggested
    tools and click **Continue**.
 2. [Connect your AI agents](#mcp-server) or choose **Skip for now** to work
-   offline. To skip both steps and show every tool, choose **Skip setup** on
-   the first screen.
+   offline. **Skip setup** on the first screen opens **General** with all
+   tools enabled.
 
 Change your choices later in **Home → Customize workspace** or
 **Settings → Features**. Hiding a tool keeps saved work, pending reviews and
@@ -99,11 +99,16 @@ If **Create chart** is hidden, turn on **Charts** in **Settings → Features**.
    contains one row per month.
 2. Press **⌘J** and choose **Create chart**. Select **Column**, set **Category**
    to **Quarter** and set **Aggregation** to **Sum**.
-3. Select **Revenue** and **Cost** under **Values**. Switch to **Data** to check
-   the totals. Click **62,750** for Q1 revenue. **Show calculation** lists January
-   (18,400), February (20,750) and March (23,600). Select February to open B3.
-4. Choose **Save chart**. You can reopen the chart, preview a refresh when the
-   source changes, or export it as PNG or SVG.
+3. Select **Revenue** and **Cost** under **Values**, then choose **Save chart**.
+   Switch to **Data** and click the Q1 revenue total (62,750). **Show calculation**
+   lists January (18,400), February (20,750) and March (23,600).
+   Select February to open B3.
+4. Reopen the chart from **Home → Chart library** to preview a refresh when
+   the source changes or export it as PNG or SVG.
+
+The Home shortcut appears after your first save. To browse saved charts or
+agent drafts without leaving a table or project, use **Actions → Chart library**.
+Drafts also appear in **Review inbox**, even when Charts is hidden.
 
 ## Features
 
@@ -136,9 +141,12 @@ The next line gives the invoice total of **$225**.
 - **Build a register.** Each document gets a row. Add fields, check extracted
   values against their source, and save filtered or grouped views. In the example
   above, [Teams.csv](desktop/examples/Invoices/Teams.csv) maps invoices to teams.
-- **Reconcile invoices.** Review matches before calculating totals. Project SQL
-  uses reviewed field values and manual corrections. Export the register to
-  CSV, TSV or XLSX.
+- **Reconcile invoices.** In **New project**, choose **Invoice register** under
+  **Project starter**. If it’s hidden, enable **Invoice starter** in
+  **Settings → Features**. The **Invoices & bookkeeping** workspace also has
+  a **New invoice register** shortcut on Home. Review matches before calculating
+  totals. Project SQL uses reviewed field values and manual corrections.
+  Export the register to CSV, TSV or XLSX.
 - **Research scanned documents.** Run optical character recognition (OCR)
   locally, search the text and return to the page to check a quote. Try the
   [scanned PDF example](#search-a-scanned-pdf) without an AI provider.

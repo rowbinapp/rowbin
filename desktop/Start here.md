@@ -9,21 +9,24 @@ is unsigned.
 
 On Home, choose a work format, review the suggested tools and select
 **Continue**. Connect agents on the second screen or choose **Skip for now**.
-**Skip setup** on the first screen keeps every tool visible and skips agent setup.
+**Skip setup** on the first screen opens **General** with all tools enabled.
 Change your choices later in **Settings → Features**.
 
-Try **Documents** for searching files and scans. For supplier invoices, choose
-**Invoices & bookkeeping**, then **New invoice register**. Select a folder and
-choose **Create project**. Fill in values by hand or use **Extract fields** with
-a provider to preview values for review.
+Try **Documents** for searching files and scans. In **General**, start an invoice
+register with **New project → Project starter → Invoice register**. The
+**Invoices & bookkeeping** workspace also offers **New invoice register** on
+Home. Select a folder and choose **Create project**. Fill in values by hand
+or use **Extract fields** with a provider to preview values for review.
 
 ## Check a report offline
 
-1. With **Charts** visible, open `Examples/Sales.csv`.
+1. With **Charts** enabled in **Settings → Features**, open `Examples/Sales.csv`.
 2. Press **⌘J** and choose **Create chart**. Use **Quarter** as the category,
-   **Revenue** as the value and **Sum** for aggregation. Choose **Show calculation**
-   for Q1. The three months add up to 62,750. Click February to open B3.
-3. Choose **Home → New project** and select `Examples/Invoices`. Search for
+   **Revenue** as the value and **Sum** for aggregation. Choose **Save chart**.
+3. Select **Show calculation** for Q1. The three months add up to 62,750.
+   Click February to open B3. Reopen the chart from **Home → Chart library**
+   or **Actions → Chart library** in a table or project.
+4. Choose **Home → New project** and select `Examples/Invoices`. Search for
    `printer paper` with **⌘K** and open the result in `Cedar.txt`.
 
 ## Explore a dataset

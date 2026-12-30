@@ -215,7 +215,11 @@ export function ChartStudio({ wb, request }: { wb: Workbench; request: Request }
       spec: plot.spec,
     });
     mark(result);
-    say(refreshing ? "Refreshed" : "Saved to Charts");
+    say(
+      wb.features.charts
+        ? "Chart saved. Reopen it from Home → Chart library."
+        : "Chart saved. Turn on Charts in Settings → Features to browse saved charts.",
+    );
     await wb.inbox();
   }
   async function refresh() {
@@ -552,11 +556,9 @@ export function ChartStudio({ wb, request }: { wb: Workbench; request: Request }
                   disabled={!correct}
                   onClick={() => run(() => commit())}
                 >
-                  {draft
-                    ? base?.parent
-                      ? "Accept update"
-                      : "Save to Charts"
-                    : base
+                  {draft && base?.parent
+                    ? "Accept update"
+                    : base && !draft
                       ? "Save changes"
                       : "Save chart"}
                 </button>

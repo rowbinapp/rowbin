@@ -1,8 +1,8 @@
 export const tools = {
-  invoices: ["Invoice starter", "Create a register from an invoice folder."],
+  invoices: ["Invoice starter", "Offer an invoice register in New project."],
   register: ["Register tools", "Extract fields and organize project records."],
   spreadsheets: ["Spreadsheet creation", "Show new workbook and CSV shortcuts."],
-  charts: ["Charts", "Build charts from tables and project data."],
+  charts: ["Charts", "Create charts and browse the chart library."],
   sql: ["SQL editor", "Query files and project records locally."],
 } as const;
 export type Tool = keyof typeof tools;
@@ -32,7 +32,7 @@ export const formats = {
   },
   general: {
     name: "General",
-    description: "Start with all tools visible.",
+    description: "Start with all tools enabled.",
     show: toolKeys,
   },
 } satisfies Record<string, { name: string; description: string; show: Tool[] }>;

@@ -842,6 +842,11 @@ impl Store {
                     [],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )?;
+                let has_saved_charts: bool = db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM charts WHERE status='saved')",
+                    [],
+                    |row| row.get(0),
+                )?;
                 let latest: i64 =
                     db.query_row("SELECT coalesce(max(seq),0) FROM file_moves", [], |row| {
                         row.get(0)
@@ -851,9 +856,15 @@ impl Store {
                     "SELECT json_object('from',src,'to',dest,'revision',revision) FROM file_moves WHERE seq>? ORDER BY seq",
                     [p["afterMove"].as_i64().unwrap_or(latest)],
                 )?;
-                return Ok(
-                    json!({"pending":pending, "charts":crate::charts::drafts(&db)?, "waiting":waiting, "running":running,"moveCursor":latest,"moves":moves}),
-                );
+                return Ok(json!({
+                    "pending": pending,
+                    "charts": crate::charts::drafts(&db)?,
+                    "hasSavedCharts": has_saved_charts,
+                    "waiting": waiting,
+                    "running": running,
+                    "moveCursor": latest,
+                    "moves": moves,
+                }));
             }
             "proposals" => {
                 return self.proposals(p["root"].as_str().map(Path::new), p["id"].as_str());

@@ -1,7 +1,6 @@
 import {
   ArrowUp,
   ArrowUpRight,
-  ChartColumn,
   ChevronDown,
   Clock3,
   FilePlus2,
@@ -9,6 +8,7 @@ import {
   FolderOpen,
   HardDrive,
   History,
+  Library,
   Plug,
   Plus,
   ReceiptText,
@@ -212,49 +212,51 @@ export function Home({ wb }: { wb: Workbench }) {
             <h1>Workspace</h1>
             <p className="muted">{description[format]}</p>
           </div>
-          {invoiceHome ? (
-            <button
-              type="button"
-              className="rb-btn primary"
-              onClick={() => wb.projects.open({ type: "create", starter: "invoices" })}
-            >
-              <ReceiptText size={16} /> New invoice register
-            </button>
-          ) : format === "documents" ? (
-            <button
-              type="button"
-              className="rb-btn primary"
-              onClick={() => wb.projects.open({ type: "search" })}
-            >
-              <Search size={16} /> Search documents<kbd>{shortcut("K")}</kbd>
-            </button>
-          ) : format === "coordination" ? (
-            <button
-              type="button"
-              className="rb-btn primary"
-              onClick={() => wb.projects.open({ type: "create" })}
-            >
-              <Plus size={16} /> New project
-            </button>
-          ) : (
-            <button type="button" className="rb-btn primary" onClick={wb.openFiles}>
-              <FolderOpen size={16} />
-              {format === "analysis" ? "Open a table" : "Open file"}
-              <kbd>{shortcut("O")}</kbd>
-            </button>
-          )}
+          <div className="rb-row home-actions">
+            {wb.features.charts && wb.hasSavedCharts && (
+              <button
+                type="button"
+                className="rb-btn"
+                onClick={() => wb.openChart({ library: true })}
+              >
+                <Library size={16} /> Chart library
+              </button>
+            )}
+            {invoiceHome ? (
+              <button
+                type="button"
+                className="rb-btn primary"
+                onClick={() => wb.projects.open({ type: "create", starter: "invoices" })}
+              >
+                <ReceiptText size={16} /> New invoice register
+              </button>
+            ) : format === "documents" ? (
+              <button
+                type="button"
+                className="rb-btn primary"
+                onClick={() => wb.projects.open({ type: "search" })}
+              >
+                <Search size={16} /> Search documents<kbd>{shortcut("K")}</kbd>
+              </button>
+            ) : format === "coordination" ? (
+              <button
+                type="button"
+                className="rb-btn primary"
+                onClick={() => wb.projects.open({ type: "create" })}
+              >
+                <Plus size={16} /> New project
+              </button>
+            ) : (
+              <button type="button" className="rb-btn primary" onClick={wb.openFiles}>
+                <FolderOpen size={16} />
+                {format === "analysis" ? "Open a table" : "Open file"}
+                <kbd>{shortcut("O")}</kbd>
+              </button>
+            )}
+          </div>
         </div>
         <Welcome wb={wb} />
         <ProjectHome wb={wb} />
-        {format === "analysis" && wb.features.charts && (
-          <button
-            type="button"
-            className="link rb-row home-charts"
-            onClick={() => wb.openChart({ library: true })}
-          >
-            <ChartColumn size={15} /> Browse charts
-          </button>
-        )}
         <h2>
           <FilePlus2 size={16} />
           Create new

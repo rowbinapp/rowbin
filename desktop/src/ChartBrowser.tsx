@@ -87,7 +87,7 @@ function ChartLibrary({ wb }: { wb: Workbench }) {
   }
   return (
     <Modal
-      title="Charts"
+      title="Chart library"
       wide
       close={() => {
         if (!busy) wb.openChart();

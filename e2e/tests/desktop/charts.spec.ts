@@ -12,6 +12,10 @@ test("contextual charts save verified results, preview refreshed data and export
   const path = desktop.file("Sales.csv", sales);
   await desktop.open(path);
   await page.keyboard.press("Meta+j");
+  const actions = page.getByRole("dialog", { name: "Actions", exact: true });
+  const browse = actions.getByRole("button", { name: "Chart library" });
+  await expect(actions).toBeVisible();
+  await expect(browse).toHaveCount(0);
   await page.getByRole("button", { name: "Create chart", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Create chart" });
   await expect(editor.getByRole("img", { name: "Revenue by Team" })).toBeVisible();
@@ -27,7 +31,7 @@ test("contextual charts save verified results, preview refreshed data and export
   await page.screenshot({ path: info.outputPath("chart-studio.png") });
   await editor.getByRole("button", { name: "Save chart", exact: true }).click();
   const saved = page.getByRole("dialog", { name: "Saved chart" });
-  await expect(saved).toBeVisible();
+  await expect(saved).toContainText("Home → Chart library");
   const entry = desktop.run("chart", "list")[0];
   expect(entry.title).toBe("Revenue by team");
   expect(entry.type).toBe("bar");
@@ -39,7 +43,9 @@ test("contextual charts save verified results, preview refreshed data and export
   expect(readFileSync(desktop.saveTo).toString("ascii", 1, 4)).toBe("PNG");
   await page.keyboard.press("Escape");
   desktop.file("Sales.csv", `${sales}Growth,40000,9000\n`);
-  await page.getByRole("button", { name: "Charts", exact: true }).click();
+  await page.keyboard.press("Meta+j");
+  await browse.click();
+  await expect(actions).toHaveCount(0);
   await page.getByRole("button", { name: /Open Revenue by team/ }).click();
   await expect(saved).toContainText("Source changed");
   await saved.getByRole("button", { name: "Refresh", exact: true }).click();
@@ -53,8 +59,10 @@ test("contextual charts save verified results, preview refreshed data and export
   await expect(saved).toContainText("Version 2");
   expect(desktop.run("chart", "show", entry.id).data.series[0].values[0]).toBe(58400);
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Charts", exact: true }).click();
-  const library = page.getByRole("dialog", { name: "Charts", exact: true });
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  const shortcut = page.getByRole("button", { name: "Chart library", exact: true });
+  await shortcut.click();
+  const library = page.getByRole("dialog", { name: "Chart library", exact: true });
   await page.evaluate(() =>
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -75,6 +83,15 @@ test("contextual charts save verified results, preview refreshed data and export
   await library.getByRole("button", { name: "Delete chart" }).first().click();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(library.getByRole("button", { name: "Delete chart" })).toHaveCount(1);
+  await library.getByRole("button", { name: "Delete chart" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(library.getByText("Save your first chart")).toBeVisible();
+  await library.getByRole("button", { name: "Close dialog" }).click();
+  await expect(page.getByRole("heading", { name: "Workspace" })).toBeVisible();
+  await expect(shortcut).toHaveCount(0);
+  await page.keyboard.press("Meta+j");
+  await expect(actions).toBeVisible();
+  await expect(browse).toHaveCount(0);
 });
 test("SQL charts bind the displayed query, including when the editor text changes", async ({
   page,
@@ -118,7 +135,23 @@ test("MCP charts appear in the review inbox, open from deep links and wait for a
       spec: { type: "pie", title: "Team share", x: "Team", y: ["Revenue"], aggregation: "sum" },
     },
   });
-  await page.getByRole("button", { name: /Review inbox/ }).click();
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const inbox = page.getByRole("button", { name: /Review inbox/ });
+  await expect(inbox).toContainText("1");
+  await expect(button("Chart library")).toHaveCount(0);
+  await page.keyboard.press("Meta+j");
+  await button("Chart library").click();
+  const library = page.getByRole("dialog", { name: "Chart library" });
+  await expect(library.getByText("For review")).toBeVisible();
+  await library.getByRole("button", { name: "Close dialog" }).click();
+  await button("Customize workspace").click();
+  await page.getByRole("switch", { name: "Charts" }).click();
+  await button("Save changes").click();
+  await page.keyboard.press("Meta+j");
+  await expect(page.getByRole("dialog", { name: "Actions" })).toBeVisible();
+  await expect(button("Chart library")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await inbox.click();
   await page.getByRole("button", { name: /Review chart.*Team share/ }).click();
   const review = page.getByRole("dialog", { name: "Review chart" });
   await expect(review.getByRole("img")).toBeVisible();
@@ -129,9 +162,18 @@ test("MCP charts appear in the review inbox, open from deep links and wait for a
   await page.keyboard.press("Enter");
   await expect(review.getByRole("img")).toBeVisible();
   expect(desktop.run("chart", "show", chart.id).status).toBe("draft");
-  await review.getByRole("button", { name: "Save to Charts" }).click();
-  await expect(page.getByRole("dialog", { name: "Saved chart" })).toBeVisible();
+  await review.getByRole("button", { name: "Save chart" }).click();
+  await expect(page.getByRole("dialog", { name: "Saved chart" })).toContainText(
+    "Settings → Features",
+  );
   expect(desktop.run("chart", "show", chart.id).status).toBe("saved");
+  await button("Done").click();
+  await expect(inbox).toHaveText("Review inbox");
+  await button("Home").click();
+  await button("Customize workspace").click();
+  await page.getByRole("switch", { name: "Charts" }).click();
+  await button("Save changes").click();
+  await expect(button("Chart library")).toBeVisible();
 });
 
 test("project charts embed in the overview, survive reopening and preserve the reviewed result", async ({
@@ -337,8 +379,14 @@ test("Create chart honors the current register filters, persists them and return
   await expect(dialog).toContainText("Monthly reports");
   await dialog.getByRole("button", { name: "Save chart" }).click();
   await expect(dialog).toContainText("Version 1");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Meta+j");
+  await page.getByRole("button", { name: "Chart library", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: /^Open / })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(filter).toHaveValue("June");
   await page.reload();
-  await page.getByRole("button", { name: "Charts", exact: true }).click();
+  await page.getByRole("button", { name: "Chart library", exact: true }).click();
   await page.locator(".open-plot").first().click();
   await expect(dialog).toContainText("2 input rows");
   await dialog.getByRole("button", { name: "Refresh", exact: true }).click();
