@@ -45,6 +45,8 @@ export interface EditorProps {
   chart?: () => void;
   calculation: (request: import("./Calculation").CalculationRequest) => void;
   change: (ops: unknown[]) => Promise<void>;
+  ocrLanguages?: string;
+  onOcrLanguages?: (next: string) => Promise<string>;
 }
 
 /** Keep the editor's initial input stable across React renders. An engine is

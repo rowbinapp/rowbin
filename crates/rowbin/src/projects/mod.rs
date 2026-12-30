@@ -328,7 +328,7 @@ fn create(store: &Store, p: &Value) -> Result<Value> {
     let exclude = exclusions(p)?;
     let name = title(required(p, "name")?)?;
     let id = uid();
-    let layout = page::initial(p)?;
+    let layout = page::initial(store, p)?;
     let db = store.db()?;
     db.execute(
         "INSERT INTO projects(id,name,roots,ignored,layout,created) VALUES(?,?,?,?,?,?)",
@@ -360,8 +360,9 @@ fn configure(store: &Store, p: &Value, indexer: &Indexer) -> Result<Value> {
         next.ignored = exclusions(p)?
     }
     let name = title(p["name"].as_str().unwrap_or(&proj.name))?;
-    if p["languages"].is_string() {
-        next.layout["languages"] = json!(crate::pdf::languages(p)?.replace('+', ","));
+    if let Some(langs) = p["languages"].as_str() {
+        next.layout["languages"] =
+            json!(crate::pdf::packs::validate_codes(store.home(), langs)?.comma);
     }
     let rebuild = next.layout["languages"] != proj.layout["languages"];
     let scope = next.ignored != proj.ignored || next.roots != proj.roots;

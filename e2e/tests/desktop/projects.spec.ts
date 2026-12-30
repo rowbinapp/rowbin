@@ -392,6 +392,7 @@ test("project search opens OCR pages, matching CSV cells and Word paragraphs by 
     JSON.stringify([{ type: "appendText", value: "Fixed rate agreement" }]),
   );
   desktop.run("apply", proposal.id);
+  desktop.run("ocr-packs", "default", "eng,rus");
   desktop.run("project", "create", "Audit records", "--root", desktop.home, "--wait");
   await page.reload();
   const search = async (term: string) => {

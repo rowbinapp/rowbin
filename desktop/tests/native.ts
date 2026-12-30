@@ -217,6 +217,7 @@ export async function checkNative(workbench: Workbench) {
             .querySelector('[data-page="1"] .pdf-text-layer')
             ?.textContent?.includes("Quarterly report"),
       );
+      await workbench.saveOcrLanguages("eng,rus");
       stage = "PDF recognition";
       pdf.editor?.goToPage?.(2);
       await until(

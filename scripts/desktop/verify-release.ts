@@ -277,6 +277,8 @@ try {
     run("providers", "set", "local", "--preset", "ollama").url,
     "http://127.0.0.1:11434/v1",
   );
+  // The fixture contains both English and Russian, irrespective of the runner's locale.
+  assert.equal(run("ocr-packs", "default", "eng,rus"), "eng,rus");
   assert.equal(run("ocr", src).result.recognized, 3);
   assert.deepEqual(
     run("query", "SELECT _row,method FROM data WHERE content LIKE '%5842%'", "--file", src).rows,

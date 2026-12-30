@@ -53,6 +53,7 @@ test("CLI indexes 100 mixed documents offline, including scanned PDF pages, loca
     const item = await w.run("propose", file, "--changes", JSON.stringify([change]));
     await w.run("apply", item.id);
   }
+  await w.run("ocr-packs", "default", "eng,rus");
   const p = await project(w, dir);
   expect(p).toMatchObject({ files: 100, errors: 0, state: "ready" });
   const search = async (q: string) =>

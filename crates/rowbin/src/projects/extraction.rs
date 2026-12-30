@@ -961,7 +961,7 @@ fn claim(job: &Job) -> Result<()> {
     );
     let layout = merged(&proj, array(p, "fields")?)?;
     if layout != proj.layout {
-        page::write(&tx, &proj, &layout)?;
+        page::write(&tx, job.db().home(), &proj, &layout)?;
     }
     history(
         &tx,

@@ -127,7 +127,7 @@ fn reference(db: &Store, root: &Path, src: &Value) -> Result<Value> {
         out["unit"] = json!("dataset");
     } else if let Some(pdf) = &snap.pdf {
         let range = pdf.range(src)?;
-        let languages = crate::pdf::languages(src)?;
+        let languages = crate::pdf::languages(db, src)?;
         out["unit"] = json!("page");
         if src["range"].is_string() {
             out["range"] = src["range"].clone();

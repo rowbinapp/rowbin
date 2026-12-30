@@ -52,6 +52,29 @@ impl Runtime {
                 crate::sharing::dispatch(self, &body).await
             }
             "pdfPage" | "pdfRender" | "pdfStop" | "pdfClear" => self.page(&op, body).await,
+            "ocrPacks" => {
+                let store = self.store.clone();
+                tokio::task::spawn_blocking(move || crate::pdf::packs::list(&store)).await?
+            }
+            "ocrPackInstall" => {
+                crate::pdf::packs::install(&self.store, required(&body, "code")?).await
+            }
+            "ocrPackRemove" => {
+                let store = self.store.clone();
+                let code = required(&body, "code")?.to_string();
+                tokio::task::spawn_blocking(move || crate::pdf::packs::remove(&store, &code))
+                    .await?
+            }
+            "ocrPackImport" => {
+                let store = self.store.clone();
+                let path = crate::store::canonical(std::path::Path::new(required(&body, "path")?))?;
+                let code = required(&body, "code")?.to_string();
+                let label = body["label"].as_str().map(ToOwned::to_owned);
+                tokio::task::spawn_blocking(move || {
+                    crate::pdf::packs::import(&store, &path, &code, label.as_deref())
+                })
+                .await?
+            }
             "inspect" | "query" if crate::pdf::has_pdf(&body) => self.pdf_read(body).await,
             "cancelAnalysis" => {
                 let id = required(&body, "analysisId")?;

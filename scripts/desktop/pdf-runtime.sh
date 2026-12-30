@@ -20,8 +20,10 @@ fetch tesseract.tgz https://codeload.github.com/tesseract-ocr/tesseract/tar.gz/r
 fetch pdfium.tgz https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8230/pdfium-mac-arm64.tgz
 packs=https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd
 fetch tessdata.LICENSE "$packs/LICENSE"
+bundled=()
 for pack in eng rus deu fra spa por ita ukr osd; do
   fetch "tessdata/$pack.traineddata" "$packs/$pack.traineddata"
+  bundled+=("tessdata/$pack.traineddata")
 done
 stamp=$(cat "$manifest" "$root/scripts/desktop/ocr-build.sh" "$root/scripts/desktop/pdf-runtime.sh" | shasum -a 256)
 out="$root/target/pdf-runtime"
@@ -37,7 +39,8 @@ trap 'rm -rf "$staging"' EXIT
 mkdir -p "$staging"/{MacOS,Frameworks,Resources/{tessdata,licenses}}
 cp static/bin/tesseract "$staging/MacOS/"
 cp pdfium/lib/libpdfium.dylib "$staging/Frameworks/"
-cp tessdata/*.traineddata tesseract-5.5.6/tessdata/pdf.ttf "$staging/Resources/tessdata/"
+# Catalog refreshes can leave optional languages in the build cache.
+cp "${bundled[@]}" tesseract-5.5.6/tessdata/pdf.ttf "$staging/Resources/tessdata/"
 cp -R pdfium/licenses "$staging/Resources/licenses/PDFium"
 cp pdfium/LICENSE "$staging/Resources/licenses/pdfium-binaries.txt"
 cp tesseract-5.5.6/LICENSE "$staging/Resources/licenses/tesseract.txt"

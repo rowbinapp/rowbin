@@ -252,6 +252,7 @@ pub async fn manage(db: &Store, op: &str, p: &Value) -> Result<Value> {
                 result["commands"] = db.setting("commands")?;
                 result["templates"] = crate::templates::all(db)?;
                 result["workspaceFeatures"] = db.setting("workspaceFeatures")?;
+                result["ocrLanguages"] = json!(crate::pdf::packs::default_languages(db)?);
             }
             return Ok(result);
         }
@@ -313,6 +314,18 @@ pub async fn manage(db: &Store, op: &str, p: &Value) -> Result<Value> {
             }
             if matches!(key, "templates" | "skills") {
                 return crate::templates::save(db, p);
+            }
+            if key == "ocrLanguages" {
+                if p["value"].is_null() {
+                    db.set("ocrLanguages", &Value::Null)?;
+                    return Ok(json!(crate::pdf::packs::default_languages(db)?));
+                }
+                let raw = p["value"]
+                    .as_str()
+                    .context("Choose comma-separated OCR language codes")?;
+                let resolved = crate::pdf::packs::validate_codes(db.home(), raw)?;
+                db.set("ocrLanguages", &json!(resolved.comma))?;
+                return Ok(json!(resolved.comma));
             }
             ensure!(
                 matches!(key, "servers" | "commands"),

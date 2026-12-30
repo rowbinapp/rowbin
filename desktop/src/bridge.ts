@@ -58,6 +58,27 @@ export type Integration = {
   tools?: string[];
   keySet?: boolean;
 };
+export type OcrPack = {
+  code: string;
+  name: string;
+  nativeName: string;
+  script: string;
+  rtl: boolean;
+  cjk: boolean;
+  bundled: boolean;
+  installed: boolean;
+  custom: boolean;
+  bytes: number;
+};
+export type OcrPackList = {
+  packs: OcrPack[];
+  defaultLanguages: string;
+  configuredLanguages: string | null;
+  systemLocale: string | null;
+  recommendedPack: string | null;
+  installedBytes: number;
+  userBytes: number;
+};
 export type Settings = {
   workspaceFeatures: WorkspaceFeatures | { onboarded: false } | null;
   providers: Provider[];
@@ -65,6 +86,7 @@ export type Settings = {
   commands: Integration[] | null;
   servers: Integration[] | null;
   templates: Template[];
+  ocrLanguages?: string;
 };
 export type Selection = {
   line?: number;
@@ -305,6 +327,14 @@ export async function chooseFiles(): Promise<string[]> {
 export async function chooseFolder(): Promise<string | null> {
   if (test) return rpc("chooseFolder");
   return open({ directory: true });
+}
+export async function chooseTraineddata(): Promise<string | null> {
+  if (test) return rpc("chooseTraineddata");
+  const picked = await open({
+    multiple: false,
+    filters: [{ name: "Tesseract language pack", extensions: ["traineddata"] }],
+  });
+  return Array.isArray(picked) ? (picked[0] ?? null) : picked;
 }
 export async function destination(
   kind: Kind | "png" | "svg",

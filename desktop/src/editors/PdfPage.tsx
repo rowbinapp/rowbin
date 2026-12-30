@@ -16,8 +16,14 @@ type TextLayer = {
   words: Word[];
   method: "embedded" | "ocr" | "mixed" | "blank";
   confidence: number | null;
+  detectedScript?: string;
 };
-export type PageStatus = { pending?: boolean; message: string; error?: boolean };
+export type PageStatus = {
+  pending?: boolean;
+  message: string;
+  error?: boolean;
+  detectedScript?: string;
+};
 export type Placement = {
   page: number;
   top: number;
@@ -190,6 +196,7 @@ export const PdfPage = memo(function PdfPage({
   );
   const method = text.value?.method;
   const confidence = text.value?.confidence;
+  const detectedScript = text.value?.detectedScript;
   const error = image.error || text.error;
   useEffect(() => {
     if (!current) return;
@@ -204,8 +211,13 @@ export const PdfPage = memo(function PdfPage({
               ? "OCR"
               : "Reading page…";
     if (confidence != null) message += ` · ${Math.round(confidence)}% confidence`;
-    onStatus({ message: error || message, error: !!error, pending: !error && !method && read });
-  }, [method, confidence, read, current, error, onStatus]);
+    onStatus({
+      message: error || message,
+      error: !!error,
+      pending: !error && !method && read,
+      detectedScript,
+    });
+  }, [method, confidence, detectedScript, read, current, error, onStatus]);
   return (
     <div
       className="pdf-page-wrap"

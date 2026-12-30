@@ -55,6 +55,7 @@ class Desktop {
   env: NodeJS.ProcessEnv = { ...process.env, ROWBIN_HOME: this.home };
   paths: string[] = [];
   saveTo = "";
+  traineddataPath: string | null = null;
   errors: string[] = [];
   constructor(public page: Page) {}
   run = (...args: string[]) =>
@@ -111,6 +112,7 @@ class Desktop {
     await page.exposeFunction("rowbinTest", (message: Message) => {
       if (message.op === "chooseFiles") return this.paths;
       if (message.op === "chooseFolder") return this.home;
+      if (message.op === "chooseTraineddata") return this.traineddataPath;
       if (message.op === "destination")
         return this.saveTo || join(this.home, String(message.suggested));
       return this.rpc(message);

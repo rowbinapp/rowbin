@@ -308,6 +308,8 @@ function FileView({ doc }: { doc: Session }) {
             calculation={wb.showCalculation}
             chart={wb.features.charts ? () => wb.launch("chart") : undefined}
             change={(ops) => wb.change(doc, ops)}
+            ocrLanguages={wb.settings?.ocrLanguages}
+            onOcrLanguages={(next) => wb.saveOcrLanguages(next)}
           />
         </Suspense>
       </Boundary>

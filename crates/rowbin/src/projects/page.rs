@@ -2,7 +2,7 @@
 //! page or approve its own changes. The stored diff is also the approval input.
 use super::*;
 
-pub(super) fn initial(p: &Value) -> Result<Value> {
+pub(super) fn initial(store: &Store, p: &Value) -> Result<Value> {
     let fields = match p.get("starter") {
         None => json!([]),
         Some(starter) if starter == "invoices" => json!([
@@ -16,10 +16,10 @@ pub(super) fn initial(p: &Value) -> Result<Value> {
         Some(_) => bail!("Unknown project starter"),
     };
     let layout = json!({
-        "fields":fields,"views":[],"languages":crate::pdf::languages(p)?.replace('+', ","),
+        "fields":fields,"views":[],"languages":crate::pdf::packs::resolve(store, p)?.comma,
         "blocks":[{"type":"text","id":uid(),"text":""},{"type":"view","id":uid(),"view":"all"}]
     });
-    validate(&layout)?;
+    validate(store.home(), &layout, true)?;
     Ok(layout)
 }
 pub(super) fn identifier(s: &str) -> Result<&str> {
@@ -197,7 +197,7 @@ pub(super) fn view(view: &Value, fields: &[Value]) -> Result<()> {
     }
     Ok(())
 }
-fn validate(layout: &Value) -> Result<()> {
+fn validate(home: &Path, layout: &Value, check_installed: bool) -> Result<()> {
     ensure!(
         layout.to_string().len() <= 2 * 1024 * 1024,
         "Keep page and views under 2 MiB"
@@ -259,11 +259,26 @@ fn validate(layout: &Value) -> Result<()> {
         }
     }
     properties(layout, &["languages"], &[])?;
-    crate::pdf::languages(layout)?;
+    let raw = layout["languages"].as_str().unwrap_or("eng");
+    if check_installed {
+        crate::pdf::packs::validate_codes(home, raw)?;
+    } else {
+        for part in raw
+            .split([',', '+'])
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            ensure!(
+                crate::pdf::packs::valid_code(part),
+                "Unsupported OCR language '{part}'"
+            );
+        }
+    }
     Ok(())
 }
-pub(super) fn write(db: &Connection, proj: &Project, layout: &Value) -> Result<()> {
-    validate(layout)?;
+pub(super) fn write(db: &Connection, home: &Path, proj: &Project, layout: &Value) -> Result<()> {
+    let check_installed = layout["languages"] != proj.layout["languages"];
+    validate(home, layout, check_installed)?;
     // A deleted chart can leave an existing placeholder. It must not prevent
     // editing the rest of the page, but new embeds must belong to this register.
     for block in array(layout, "blocks")?
@@ -328,12 +343,15 @@ pub(super) fn save(store: &Store, p: &Value) -> Result<Value> {
             layout[k] = value.clone();
         }
     }
-    write(&tx, &proj, &layout)?;
+    if let Some(langs) = p["languages"].as_str() {
+        layout["languages"] = json!(crate::pdf::packs::validate_codes(store.home(), langs)?.comma);
+    }
+    write(&tx, store.home(), &proj, &layout)?;
     tx.commit()?;
     details(&db, id)
 }
 
-fn append(layout: &mut Value, kind: &str, change: &Value) -> Result<()> {
+fn append(home: &Path, layout: &mut Value, kind: &str, change: &Value) -> Result<()> {
     match kind {
         "view" => layout["views"].as_array_mut().unwrap().push(change.clone()),
         "page" => layout["blocks"].as_array_mut().unwrap().extend(
@@ -345,7 +363,7 @@ fn append(layout: &mut Value, kind: &str, change: &Value) -> Result<()> {
         ),
         _ => bail!("Use the extraction preview to start this batch"),
     }
-    validate(layout)
+    validate(home, layout, false)
 }
 pub(super) fn stage(db: &Connection, proj: &Project, kind: &str, data: &Value) -> Result<Value> {
     let plan = uid();
@@ -406,7 +424,7 @@ pub(super) fn propose(store: &Store, p: &Value) -> Result<Value> {
             }
         }
     }
-    append(&mut proj.layout.clone(), kind, &change)?;
+    append(store.home(), &mut proj.layout.clone(), kind, &change)?;
     let data = json!({"title":title,"version":proj.version,"change":change,"origin":p["origin"],"provider":p["provider"]});
     let result = stage(&tx, &proj, kind, &data)?;
     tx.commit()?;
@@ -438,8 +456,13 @@ pub(super) fn decide(store: &Store, p: &Value) -> Result<Value> {
         .context("Accept or decline the suggestion")?;
     if apply {
         let mut layout = proj.layout.clone();
-        append(&mut layout, required(&data, "kind")?, &data["change"])?;
-        write(&tx, &proj, &layout)?;
+        append(
+            store.home(),
+            &mut layout,
+            required(&data, "kind")?,
+            &data["change"],
+        )?;
+        write(&tx, store.home(), &proj, &layout)?;
     }
     tx.execute(
         "DELETE FROM project_plans WHERE project=? AND id=?",

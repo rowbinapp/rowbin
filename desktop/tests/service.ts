@@ -15,9 +15,9 @@ export async function until<T>(read: () => Promise<T>, done: (item: T) => boolea
   throw Error(`Timed out after ${timeout} ms · ${JSON.stringify(item).slice(0, 500)}`);
 }
 
-export async function workspace() {
+export async function workspace(extraEnv?: Record<string, string>) {
   const home = mkdtempSync(join(realpathSync(tmpdir()), "rowbin-unit-"));
-  const env = { PATH: "/usr/bin:/bin", HOME: home, ROWBIN_HOME: home, TMPDIR: home };
+  const env = { PATH: "/usr/bin:/bin", HOME: home, ROWBIN_HOME: home, TMPDIR: home, ...extraEnv };
   const spawn = () => Bun.spawn([cli, "service"], { env, stdout: "ignore", stderr: "inherit" });
   let service = spawn();
   const wait = async () => until(async () => existsSync(join(home, "workspace-v8.sock")), Boolean);
