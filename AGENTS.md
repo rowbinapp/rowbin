@@ -26,6 +26,13 @@ Never fall back to another bank.
 - Run `bun install --frozen-lockfile` and `bun run dev` from this directory.
 - Keep file operations, revision checks, approvals and authorization in the Rust
   service. Desktop, CLI and MCP clients use the same transport.
+- See [ARCHITECTURE.md](ARCHITECTURE.md) for the module boundaries. Add file
+  actions to the registry in `crates/rowbin/src/files/mod.rs` and cover all
+  three clients in the file integration and browser tests. Local project
+  links and workspace events must stay private to the profile.
+- For protocol or workspace migrations, update the upgrade notes and run
+  `scripts/desktop/verify-upgrade.ts` with the previous and current CLIs on
+  a disposable profile. The script creates and removes that profile itself.
 - Use the existing project and file fixtures in `desktop/tests` and `e2e`.
   Run `bun run quality` and `bun run test` for product changes.
   For UI changes also run `bun run test:e2e`. Native and packaging checks are

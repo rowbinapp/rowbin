@@ -37,6 +37,7 @@ try {
     ".github/workflows/release-labels.yml",
     ".github/workflows/pull-request.yml",
     "README.md",
+    "ARCHITECTURE.md",
     "assets/readme/mac.svg",
     "assets/readme/rust.svg",
     "assets/readme/mcp.svg",

@@ -22,18 +22,22 @@
 
 ## Overview
 
-Rowbin brings a document editor, spreadsheets and SQL together on your computer.
-Chart quarterly sales, trace a charge back to an invoice or search a scanned
-report. All three work offline.
+Organize files, edit documents and check data on your computer. Use the
+desktop app, the [CLI](#command-line) or an [MCP agent](#mcp-server). All
+three work with the same files, drafts, saved versions and review queue.
 
-Work in the desktop app, run queries from the [CLI](#command-line) or
-[connect an agent](#mcp-server) to a folder you choose. When an agent proposes
-edits, compare them with the original and decide what to keep.
+Try asking an agent to file this month's invoices, calculate totals by
+currency and propose a report. Review the moves, inspect the source rows
+and decide what to keep. You can also organize, search, scan and analyze
+files offline without configuring an agent or a provider.
 
 ## Quick start
 
 [Download the latest release](https://github.com/rowbinapp/rowbin/releases/latest).
-Version 0.7.0 was Mac-only. Starting with 0.8.0, choose a download for your system.
+Choose a download for your system. This guide describes the 0.9.0 source
+tree. The Files home screen, new CLI commands and optional access to other
+file types require 0.9.0. See the [0.8.0 guide](https://github.com/rowbinapp/rowbin/blob/v0.8.0/README.md)
+if you're using that release.
 
 ### macOS 14+ on Apple Silicon
 
@@ -79,17 +83,25 @@ The build puts the app, CLI, sample files, DMG and PKG in `release/`.
 
 ### Set up your workspace
 
-1. On your first visit to **Home**, choose the work you do most. **Documents**
-   focuses on search and review. **Invoices & bookkeeping** adds an invoice
-   register starter, spreadsheet creation and charts. Adjust the suggested
-   tools and click **Continue**.
-2. [Connect your AI agents](#mcp-server) or choose **Skip for now** to work
-   offline. **Skip setup** on the first screen opens **General** with all
-   tools enabled.
+1. Open a file or folder from **Files**. Use **…** beside a file or in
+   the active document's toolbar to rename, move, duplicate or send it to
+   Trash. **New folder** creates a folder inside the one you're browsing.
+2. Choose **New project** to search and organize a collection. In the
+   project's **Files** tab, **Add files** links outside files in place by
+   default. **Copy into project** makes an independent copy. Change the
+   default in **Settings → Features**.
+3. After creating a file or project, or adding files, choose **Connect an
+   agent** to review access, **Prepare task** to reuse a matching connection,
+   or **Not now**. Preparing a task copies instructions and checked references
+   to your clipboard when you click **Copy task**. You decide where to paste it.
 
-Change your choices later in **Home → Customize workspace** or
-**Settings → Features**. Hiding a tool keeps saved work, pending reviews and
-agent permissions intact.
+An outside link stays out of project search and project sharing. Removing
+the link leaves the original alone. Existing permissions for its own folder
+still apply. Files copied into a shared folder inherit that folder's access.
+
+The optional **Setup guide** helps you choose a work format. Change the
+visible tools in **Customize workspace** or **Settings → Features**. Hiding
+a tool preserves existing work, reviews and agent permissions.
 
 ### Recreate the chart
 
@@ -164,6 +176,7 @@ The next line gives the invoice total of **$225**.
 | Markdown | Edit and preview side by side | Lines | Markdown |
 | Plain text | Edit text | Lines | Text |
 | PDF | Read, search and run OCR | Pages with text and OCR metadata | Original or searchable PDF, text or Markdown |
+| Other regular files, including images and archives | List, check size, rename, move, duplicate or send to Trash | — | Byte-for-byte duplicate |
 
 SQL runs on the selected data. Use `_row` to trace a result to its source row,
 paragraph, line or page. For documents, `content` holds the text.
@@ -195,15 +208,19 @@ either connection independently, or leave both disconnected.
 
 ### MCP server
 
-1. During [workspace setup](#set-up-your-workspace) or in **Settings → MCP access
-   → Share folder**, select one or more agents. Rowbin can register its server
+1. Choose **Connect an agent** when working with a file or project, or open
+   **Settings → MCP access → Share folder**. Rowbin can register its server
    directly with Codex (desktop and CLI share one connection), Claude Code,
    Claude Desktop on macOS, Grok CLI, Antigravity, OpenCode and Pi. Expand **Other agents**
    if your client isn't listed.
 2. Choose a dedicated folder such as `release/Examples`. By default, agents can
    read supported files and drafts in that folder and its subfolders and propose
    changes. Edits and exports require approval. Use **Advanced permissions** to
-   change these defaults or include existing projects.
+   change these defaults or include existing projects. **Organize other file
+   types** is off by default for new and existing connections. Turning it on
+   includes names and metadata for other regular files throughout the folder.
+   The move, copy and Trash rules still apply. These files have no content
+   reader, editor, OCR, SQL or search indexing in Rowbin.
 3. Choose **Review access → Connect and verify**. For **Manual setup**, follow
    the instructions shown for that client. Start a new client session and try
    the prompt below. Open **Agent Activity** with **⇧⌘J** to review requests.
@@ -218,6 +235,8 @@ its shared folder contains every source folder in the project.
 
 | Task | Example tools |
 | --- | --- |
+| Browse and check a working revision | `rowbin_list`, `rowbin_status` |
+| Organize files under a revocable grant | `rowbin_create`, `rowbin_mkdir`, `rowbin_move`, `rowbin_duplicate`, `rowbin_trash` |
 | Inspect a file or recognize scanned pages | `rowbin_inspect`, `rowbin_ocr` |
 | Trace a count or sum | `rowbin_chart_calculation`, `rowbin_dataset_calculation`, `rowbin_project_calculation` |
 | Calculate totals or propose new columns | `rowbin_query`, `rowbin_enrich` |
@@ -253,8 +272,9 @@ your own. Keep the portable CLI beside `Rowbin.app` for PDF and OCR support.
 }
 ```
 
-This configuration fixes the root in the client. Use **MCP access** for a
-connection you can revoke from Rowbin.
+This configuration fixes the root in the client. It supports listing and
+checking supported files. To grant file management operations or include
+other file types, create a revocable connection in **MCP access**.
 
 </details>
 
@@ -303,6 +323,34 @@ workspace as the desktop app.
 | Q1 | Q2 | Q3 | Q4 |
 | ---: | ---: | ---: | ---: |
 | 62,750 | 81,700 | 99,000 | 124,400 |
+
+### Organize a working folder
+
+The following example makes a copy of the bundled CSV in a new folder.
+Use a fresh destination each time.
+
+```sh
+./release/rowbin list release/Examples
+./release/rowbin mkdir Reports
+./release/rowbin duplicate release/Examples/Sales.csv --to Reports/Review.csv
+./release/rowbin --json status Reports/Review.csv
+./release/rowbin move Reports/Review.csv --to Reports/Quarterly.csv
+```
+
+`rename` is an alias for `move`. For scripts, pass the `revision` from
+`status` with `--revision` to `move`, `duplicate` or `trash`. MCP requires
+this revision. Each operation refuses stale work. Moving a file preserves
+its Rowbin ID, local versions, draft, pending proposals and links. Move
+within a volume and keep the format. A duplicate includes the current
+working copy and starts its own history. To send a clean file to the
+system Trash, use `rowbin trash PATH --confirm`.
+
+Use `list --supported-only` to limit a listing to folders and recognized
+formats. `status --metadata-fallback` lets you manage an unreadable document
+without opening it. For projects, `project add PROJECT PATH --link` creates a
+local reference to an outside file, `--copy` uses the only project root, and
+`--copy-to FOLDER` selects one of several roots. `project links PROJECT`
+returns the IDs for `project unlink PROJECT FILE_ID`.
 
 <details>
 <summary>Analyze Parquet and export a full query result</summary>
@@ -370,7 +418,7 @@ check the number against the page image.
 
 ### Choose OCR languages
 
-**In development builds after 0.8.0**, open **Settings → OCR languages**.
+Open **Settings → OCR languages**.
 English, Russian, German, French, Spanish, Portuguese, Italian and Ukrainian
 are bundled. Rowbin starts with English and adds your system language if its
 pack is installed. Select the languages in your documents and click
@@ -403,7 +451,7 @@ These permissions apply only to Rowbin tools.
 
 ```mermaid
 flowchart TB
-    App["Mac app"] --> Service["Local Rust service"]
+    App["Desktop app"] --> Service["Local Rust service"]
     CLI["rowbin CLI"] --> Service
     Agent["MCP client"] --> MCP["Rowbin MCP server"] --> Service
     Service --> Files["Files and local versions"]
@@ -413,7 +461,11 @@ flowchart TB
 ```
 
 The Rust service checks access, revisions and approvals for all three clients.
-The default profile lives in `~/Library/Application Support/Rowbin`. For an
+There is no account requirement, cloud storage or automatic upload. See
+[Architecture](ARCHITECTURE.md) for module boundaries, file operation rules,
+recovery and the internal workspace interfaces.
+
+The default macOS profile lives in `~/Library/Application Support/Rowbin`. For an
 isolated workspace, set `ROWBIN_HOME` to the same private directory (mode `0700`)
 in every participating process.
 
@@ -501,9 +553,17 @@ Timings vary with column count, data types, hardware and cache state.
 
 ### Upgrade notes
 
-Rowbin 0.8.0 uses workspace protocol 8 and retains database schema 6. Update
-the app, CLI and MCP clients together. Charts saved before this release keep
-their original values. Preview and confirm a refresh to save row evidence.
+Rowbin 0.9.0 uses workspace protocol 9 and database schema 7. Quit older
+windows and MCP servers and allow five idle minutes for the old service to
+exit. Back up the entire closed profile before upgrading. Update the desktop
+app, CLI and MCP server together. The first launch migrates the workspace
+in place. Existing grants keep their permissions. To roll back, restore
+your pre-upgrade backup in a separate profile with the old binaries.
+
+To test the migration on macOS, build the CLI and run
+`bun scripts/desktop/verify-upgrade.ts /path/to/0.8.0/rowbin [path-to-new-rowbin]`.
+It populates and upgrades a temporary profile, moves a document and verifies
+the recovered workspace after restart.
 
 ### Contributing
 
