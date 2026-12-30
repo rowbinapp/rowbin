@@ -360,6 +360,30 @@ and scanned pages. Run OCR, then search for a number in the recognized text.
 The match is on **page 2**. The `method` column shows `ocr`, so you know to
 check the number against the page image.
 
+### Choose OCR languages
+
+**In development builds after 0.8.0**, open **Settings → OCR languages**.
+English, Russian, German, French, Spanish, Portuguese, Italian and Ukrainian
+are bundled. Rowbin starts with English and adds your system language if its
+pack is installed. Select the languages in your documents and click
+**Save defaults** to use them in the PDF reader, new projects and CLI.
+
+Search by language name, script or code to find 38 more packs. **Install**
+downloads the selected model and checks its SHA-256 digest. Your document
+stays on your computer. To work offline, choose **Import local .traineddata
+file** and select a compatible Tesseract model.
+
+Use `--languages` to read a bilingual sample without changing your defaults.
+
+```sh
+./release/rowbin ocr-packs list
+./release/rowbin ocr "release/Examples/Mixed report.pdf" --languages eng,rus
+```
+
+To use Greek across documents, run `./release/rowbin ocr-packs install ell`
+followed by `./release/rowbin ocr-packs default eng,ell`. Run
+`./release/rowbin ocr-packs default --reset` to follow your system language again.
+
 ## Privacy and architecture
 
 Editing, search, SQL, charts and OCR run locally. External clients and remote

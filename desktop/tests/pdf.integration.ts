@@ -262,8 +262,8 @@ test("MCP OCR jobs, PDF analysis and chunked exports stay inside the selected ro
 }, 45000);
 
 test("OCR packs: catalog, SHA-256 verification, offline import, mixed OCR, removal and defaults", async () => {
-  const { existsSync } = await import("node:fs");
-  const { resolve } = await import("node:path");
+  const { existsSync, readdirSync } = await import("node:fs");
+  const { dirname, resolve } = await import("node:path");
   const cachedGreek = resolve(import.meta.dir, "../../target/pdf-build/tessdata/ell.traineddata");
   const bundledGerman = resolve(
     import.meta.dir,
@@ -287,7 +287,14 @@ test("OCR packs: catalog, SHA-256 verification, offline import, mixed OCR, remov
     });
     const catalog = await w.run("ocr-packs", "list");
     expect(catalog.packs).toHaveLength(46);
-    expect(catalog.packs.filter((p: { bundled: boolean }) => p.bundled)).toHaveLength(8);
+    const bundled = catalog.packs
+      .filter((p: { bundled: boolean }) => p.bundled)
+      .map((p: { code: string }) => p.code);
+    expect(bundled).toHaveLength(8);
+    const files = readdirSync(dirname(bundledGerman)).filter((name) =>
+      name.endsWith(".traineddata"),
+    );
+    expect(files.sort()).toEqual([...bundled, "osd"].map((code) => `${code}.traineddata`).sort());
     expect(catalog.defaultLanguages).toBe("eng");
 
     // Uninstalled catalog pack gives an actionable install message.
@@ -347,11 +354,25 @@ test("OCR packs: catalog, SHA-256 verification, offline import, mixed OCR, remov
     await w.run("ocr-packs", "remove", "tst");
     expect((await w.run("settings")).ocrLanguages).toBe("eng");
 
-    // When cached Greek pack is present locally, verify full SHA-256-verified HTTPS/loopback install flow.
+    // A local import can use a catalog code. Installing the pinned version restores its metadata.
     if (existsSync(cachedGreek)) {
+      const greek = await w.run(
+        "ocr-packs",
+        "import",
+        cachedGreek,
+        "--code",
+        "ell",
+        "--label",
+        "Offline Greek",
+      );
+      expect(greek.packs.find((p: { code: string }) => p.code === "ell")).toMatchObject({
+        name: "Offline Greek",
+        custom: true,
+      });
       const installed = await w.run("ocr-packs", "install", "ell");
       expect(installed.packs.find((p: { code: string }) => p.code === "ell")).toMatchObject({
         code: "ell",
+        name: "Greek",
         installed: true,
         custom: false,
         bundled: false,

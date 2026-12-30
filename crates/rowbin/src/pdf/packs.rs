@@ -429,8 +429,10 @@ pub fn list(store: &Store) -> Result<Value> {
     let mut user_bytes: u64 = 0;
     for meta in &catalog().packs {
         let user_path = user_pack_path(home, &meta.code);
-        let installed = meta.bundled || user_path.is_file();
-        let bytes = if !meta.bundled && user_path.is_file() {
+        let user_file = !meta.bundled && user_path.is_file();
+        let installed = meta.bundled || user_file;
+        let imported = custom.get(&meta.code).filter(|_| user_file);
+        let bytes = if user_file {
             fs::metadata(&user_path)
                 .map(|m| m.len())
                 .unwrap_or(meta.bytes)
@@ -445,14 +447,14 @@ pub fn list(store: &Store) -> Result<Value> {
         }
         packs.push(json!({
             "code": meta.code,
-            "name": meta.name,
+            "name": imported.map_or(meta.name.as_str(), |pack| pack.label.as_str()),
             "nativeName": meta.native_name,
             "script": meta.script,
             "rtl": meta.rtl,
             "cjk": meta.cjk,
             "bundled": meta.bundled,
             "installed": installed,
-            "custom": false,
+            "custom": imported.is_some(),
             "bytes": bytes,
         }));
     }
