@@ -26,6 +26,8 @@ export type FileStatus = {
 };
 export type Link = FileItem & { fileId: string; available: boolean };
 export type FileDialog =
+  | { type: "batch"; action: "move" | "rename"; paths: string[] }
+  | { type: "changeset"; id: string }
   | { type: "manage"; item: FileItem }
   | { type: "selection"; resource: Resource }
   | { type: "mkdir"; folder: string }
@@ -55,6 +57,7 @@ export class FileTools {
   dialog?: FileDialog;
   offer?: Resource;
   revision = 0;
+  selectionEpoch = 0;
   show = (next?: FileDialog) => {
     this.dialog = next;
     this.wb.notify();

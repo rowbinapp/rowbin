@@ -9,7 +9,7 @@ type Target = {
   field?: string;
   datasetRow?: number;
   column?: number;
-  kind: "record" | "file" | "review" | "activity" | "chart" | "project";
+  kind: "record" | "file" | "review" | "activity" | "chart" | "project" | "changeset";
   id: string;
   project?: string;
   view?: string;
@@ -84,6 +84,9 @@ async function follow(wb: Workbench, url: string) {
       }
       break;
     }
+    case "changeset":
+      wb.fileTools.show({ type: "changeset", id: t.id });
+      break;
     case "chart":
       wb.openChart({ id: t.id });
       break;

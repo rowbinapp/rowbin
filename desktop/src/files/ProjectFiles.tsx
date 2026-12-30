@@ -6,7 +6,7 @@ import { type Project, type ProjectSpace, projectCall, useProjectData } from "..
 import { IconButton, Modal } from "../ui";
 import type { Workbench } from "../workbench";
 import { ResourceButton, useGrants } from "./AgentHandoff";
-import { FileRow } from "./Manage";
+import { FolderRows } from "./Manage";
 import { type Link, projectScope, selection } from "./model";
 
 export function ProjectFiles({ hub, project }: { hub: ProjectSpace; project: Project }) {
@@ -132,9 +132,13 @@ export function ProjectFiles({ hub, project }: { hub: ProjectSpace; project: Pro
             {refs.error || folder.error}
           </p>
         )}
-        {folder.data?.map((item) => (
-          <FileRow key={item.path} item={item} wb={wb} openFolder={set} />
-        ))}
+        <FolderRows
+          key={JSON.stringify([project.id, path, tools.selectionEpoch])}
+          wb={wb}
+          items={folder.data ?? []}
+          openFolder={set}
+          context={project.id}
+        />
         {folder.data?.length === 0 && <p className="empty-directory">No files in this folder.</p>}
       </section>
     </div>

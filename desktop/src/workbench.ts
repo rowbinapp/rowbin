@@ -222,8 +222,9 @@ export class Workbench {
   menu = false;
   pending: Proposal[] = [];
   waiting = 0;
+  pendingChanges = 0;
   get reviewCount() {
-    return this.pending.length + this.waiting + this.drafts.length;
+    return this.pending.length + this.waiting + this.drafts.length + this.pendingChanges;
   }
   working = 0;
   get question() {
@@ -453,6 +454,7 @@ export class Workbench {
   async inbox() {
     const {
       waiting,
+      changeSets = 0,
       pending,
       charts = [],
       hasSavedCharts = false,
@@ -463,6 +465,7 @@ export class Workbench {
       running = 0,
     } = await rpc<{
       waiting: number;
+      changeSets?: number;
       running?: number;
       pending: string[];
       charts?: ChartSummary[];
@@ -517,7 +520,14 @@ export class Workbench {
       this.hasSavedCharts = hasSavedCharts;
       this.drafts = charts;
     }
-    if (changed || chartChange || this.waiting !== waiting || this.running !== running) {
+    if (
+      changed ||
+      chartChange ||
+      this.waiting !== waiting ||
+      this.running !== running ||
+      this.pendingChanges !== changeSets
+    ) {
+      this.pendingChanges = changeSets;
       this.running = running;
       this.waiting = waiting;
       this.notify();

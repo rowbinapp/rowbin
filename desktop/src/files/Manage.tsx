@@ -15,6 +15,9 @@ import { childPath, parentFolder } from "../platform";
 import { FileIcon, IconButton, Modal } from "../ui";
 import type { Workbench } from "../workbench";
 import { AgentDialog, ResourceAction } from "./AgentHandoff";
+import { BatchForm } from "./BatchForm";
+import { ChangeReview } from "./ChangeReview";
+import { maxFiles, plural } from "./changes";
 import { type FileStatus, type Resource, selection } from "./model";
 import { AddFiles } from "./ProjectFiles";
 
@@ -31,16 +34,21 @@ export function FileRow({
   wb,
   openFolder,
   detail,
+  control,
+  selected,
 }: {
   item: FileItem;
   wb: Workbench;
   openFolder?: (path: string) => void;
   detail?: ReactNode;
+  control?: ReactNode;
+  selected?: boolean;
 }) {
   const { path } = item;
   const name = basename(path);
   return (
-    <div className="file-entry">
+    <div className="file-entry" data-selected={selected || undefined}>
+      {control}
       <button
         className="file-open"
         type="button"
@@ -324,13 +332,13 @@ function Manage({ wb, path, folder }: { wb: Workbench; path: string; folder?: bo
 }
 function SelectedFiles({ wb, resource }: { wb: Workbench; resource: Resource }) {
   const paths = resource.paths;
-  const [selected, choose] = useState(paths.length <= 12 ? paths : []);
+  const [selected, choose] = useState(paths.length <= maxFiles ? paths : []);
   return (
     <Modal title="Selected files" close={wb.fileTools.close}>
       <div className="file-manager">
         <p>
-          Manage a file or select up to 12 for an agent task. A single connection must cover the
-          selection.
+          Manage a file or select up to {maxFiles} to organize together. A single connection must
+          cover the selection.
         </p>
         <div className="folder-list">
           {paths.map((path) => {
@@ -342,7 +350,7 @@ function SelectedFiles({ wb, resource }: { wb: Workbench; resource: Resource }) 
                   <input
                     type="checkbox"
                     checked={checked}
-                    disabled={!checked && selected.length >= 12}
+                    disabled={!checked && selected.length >= maxFiles}
                     onChange={() =>
                       choose(checked ? selected.filter((v) => v !== path) : [...selected, path])
                     }
@@ -365,7 +373,7 @@ function SelectedFiles({ wb, resource }: { wb: Workbench; resource: Resource }) 
         <div className="modal-actions">
           <span className="muted">{selected.length} selected</span>
           {!!selected.length && (
-            <ResourceAction wb={wb} resource={selection(selected, resource.context)} primary />
+            <BatchActions wb={wb} paths={selected} context={resource.context} />
           )}
         </div>
       </div>
@@ -376,6 +384,10 @@ export function FileDialogs({ wb }: { wb: Workbench }) {
   const dialog = wb.fileTools.dialog;
   if (!dialog) return null;
   switch (dialog.type) {
+    case "batch":
+      return <BatchForm wb={wb} action={dialog.action} paths={dialog.paths} />;
+    case "changeset":
+      return <ChangeReview wb={wb} id={dialog.id} key={dialog.id} />;
     case "selection":
       return <SelectedFiles wb={wb} resource={dialog.resource} />;
     case "mkdir":
@@ -388,4 +400,119 @@ export function FileDialogs({ wb }: { wb: Workbench }) {
     case "setup":
       return <AgentDialog wb={wb} dialog={dialog} />;
   }
+}
+
+function BatchActions({
+  wb,
+  paths,
+  context,
+}: {
+  wb: Workbench;
+  paths: string[];
+  context?: string;
+}) {
+  const show = (action: "move" | "rename") => wb.fileTools.show({ type: "batch", action, paths });
+  return (
+    <>
+      <button className="rb-btn" type="button" onClick={() => show("move")}>
+        <FolderInput size={15} />
+        Move
+      </button>
+      <button className="rb-btn" type="button" onClick={() => show("rename")}>
+        <FilePenLine size={15} />
+        Rename
+      </button>
+      <ResourceAction wb={wb} resource={selection(paths, context)} />
+    </>
+  );
+}
+
+// Range selection follows the visible order, including after filtering.
+// Never apply a selection to folders or to local project references.
+export function FolderRows({
+  wb,
+  items,
+  openFolder,
+  context,
+}: {
+  wb: Workbench;
+  items: FileItem[];
+  openFolder: (path: string) => void;
+  context?: string;
+}) {
+  const [picked, select] = useState<string[]>([]);
+  const [anchor, mark] = useState<string>();
+  const files = items.filter((item) => !item.folder).map((item) => item.path);
+  const selected = files.filter((path) => picked.includes(path));
+  const all = selected.length === files.length;
+  const toggle = (path: string, shift: boolean) => {
+    const from = anchor ? files.indexOf(anchor) : -1;
+    const at = files.indexOf(path);
+    const range =
+      shift && from !== -1 ? files.slice(Math.min(from, at), Math.max(from, at) + 1) : [path];
+    const next = selected.includes(path)
+      ? selected.filter((p) => !range.includes(p))
+      : [...new Set([...selected, ...range])];
+    if (next.length > maxFiles) {
+      wb.say(`Select up to ${maxFiles} files at once.`);
+      return;
+    }
+    select(next);
+    mark(path);
+  };
+  return (
+    <div className="folder-rows">
+      {!!files.length && (
+        <div className="select-files">
+          <label>
+            <input
+              type="checkbox"
+              aria-label="Select all files"
+              checked={all}
+              ref={(node) => {
+                if (node) node.indeterminate = !!selected.length && !all;
+              }}
+              disabled={files.length > maxFiles && !selected.length}
+              onChange={() => {
+                select(all || files.length > maxFiles ? [] : files);
+                mark(undefined);
+              }}
+            />
+            {selected.length ? (
+              <strong>{selected.length} selected</strong>
+            ) : (
+              plural(files.length, "file")
+            )}
+          </label>
+          <span className="spacer" />
+          {selected.length ? (
+            <BatchActions wb={wb} paths={selected} context={context} />
+          ) : files.length > maxFiles ? (
+            <span>Choose up to {maxFiles} files</span>
+          ) : null}
+        </div>
+      )}
+      {items.map((item) => (
+        <FileRow
+          key={item.path}
+          wb={wb}
+          item={item}
+          openFolder={openFolder}
+          selected={selected.includes(item.path)}
+          control={
+            item.folder ? (
+              <span className="selection-space" />
+            ) : (
+              <input
+                aria-label={`Select ${basename(item.path)}`}
+                type="checkbox"
+                checked={selected.includes(item.path)}
+                onChange={(event) => toggle(item.path, (event.nativeEvent as MouseEvent).shiftKey)}
+              />
+            )
+          }
+        />
+      ))}
+    </div>
+  );
 }

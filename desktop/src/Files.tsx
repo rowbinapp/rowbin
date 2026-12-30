@@ -21,7 +21,7 @@ import { useState } from "react";
 import { AgentSetup } from "./AgentSetup";
 import { basename, type FileItem } from "./bridge";
 import { Welcome } from "./Connections";
-import { FileRow, ItemIcon } from "./files/Manage";
+import { FileRow, FolderRows, ItemIcon } from "./files/Manage";
 import { parentFolder, shortcut } from "./platform";
 import { ProjectHome, ProjectNavigation } from "./projects/Navigation";
 import { FileIcon, IconButton, kinds, names } from "./ui";
@@ -328,19 +328,17 @@ function Landing({ wb }: { wb: Workbench }) {
               {wb.directory}
             </p>
             <div className="folder-list">
-              {wb.files
-                .filter((item) => basename(item.path).toLowerCase().includes(query.toLowerCase()))
-                .map((item) => (
-                  <FileRow
-                    key={item.path}
-                    wb={wb}
-                    item={item}
-                    openFolder={(path) => {
-                      find("");
-                      void wb.run(() => wb.folder(path));
-                    }}
-                  />
-                ))}
+              <FolderRows
+                key={JSON.stringify([wb.directory, query, wb.fileTools.selectionEpoch])}
+                wb={wb}
+                items={wb.files.filter((item) =>
+                  basename(item.path).toLowerCase().includes(query.toLowerCase()),
+                )}
+                openFolder={(path) => {
+                  find("");
+                  void wb.run(() => wb.folder(path));
+                }}
+              />
               {!wb.files.length && <p className="empty-directory">This folder is empty.</p>}
               {!!wb.files.length &&
                 query &&
