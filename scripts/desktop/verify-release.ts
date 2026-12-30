@@ -64,6 +64,14 @@ try {
   assert.deepEqual(readFileSync(copy), opaque);
   assert.equal(run("status", moved).fileId, status.fileId);
   assert.notEqual(run("status", copy).fileId, status.fileId);
+  if (process.platform === "linux") {
+    // The isolated service's HOME also keeps this test out of the user's Trash.
+    const trash = join(home, ".local/share/Trash");
+    run("trash", copy, "--confirm");
+    assert(!existsSync(copy));
+    assert.deepEqual(readFileSync(join(trash, "files/copy.zip")), opaque);
+    assert(existsSync(join(trash, "info/copy.zip.trashinfo")));
+  }
   assert.deepEqual(run("templates", "list"), []);
   const template = {
     name: "Monthly check",

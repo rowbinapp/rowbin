@@ -420,7 +420,7 @@ pub(crate) async fn dispatch(runtime: &Runtime, p: &Value) -> Result<Value> {
 }
 
 // Convert Rowbin metadata only. Never rewrite user values, query rows or file contents.
-fn relative_paths(value: &mut Value, root: &Path) {
+pub(crate) fn relative_paths(value: &mut Value, root: &Path) {
     match value {
         Value::Array(items) => {
             for item in items {

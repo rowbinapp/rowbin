@@ -326,7 +326,13 @@ impl Access {
         if let Some(project) = &self.project {
             return self.project_action(project, op, p).await;
         }
-        visual::call_linked(file_request(&self.root, op, p, props.contains_key("path"))?).await
+        let request = file_request(&self.root, op, p, props.contains_key("path"))?;
+        let mut out = visual::call_linked(request).await?;
+        if crate::files::by_tool(op).is_some() {
+            // A path returned by list must be usable as the next tool's input.
+            crate::sharing::relative_paths(&mut out, &self.root);
+        }
+        Ok(out)
     }
 }
 pub(crate) fn file_request(root: &Path, op: &str, mut p: Value, has_path: bool) -> Result<Value> {

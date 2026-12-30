@@ -489,7 +489,9 @@ test("real stdio agents discover the scoped file tools and never widen a fixed r
   };
   const list = await call("fixed", "list", {});
   expect(list.items.map((v: Data) => v.name)).toEqual(["note.md"]);
-  const info = await call("fixed", "status", { path: "note.md" });
+  expect(list.items[0].path).toBe("note.md");
+  const info = await call("fixed", "status", { path: list.items[0].path });
+  expect(info.path).toBe("note.md");
   expect(info.revision).toBe((await w.run("status", note)).revision);
   await call("fixed", "status", { path: "picture.png" }, "failed");
   const meta = await call("grant", "status", { path: "picture.png" });
