@@ -77,7 +77,11 @@ try {
     run("health").version,
   );
   if (process.platform !== "darwin") {
-    const gui = spawn(join(dirname(cli), windows ? "rowbin-desktop.exe" : "rowbin-desktop"), [], {
+    const desktop = process.argv[3]
+      ? resolve(process.argv[3])
+      : join(dirname(cli), windows ? "rowbin-desktop.exe" : "rowbin-desktop");
+    assert(existsSync(desktop), `Missing desktop launcher ${desktop}`);
+    const gui = spawn(desktop, [], {
       env: { ...process.env, ROWBIN_HOME: home },
       stdio: "inherit",
     });
@@ -85,6 +89,14 @@ try {
       await Bun.sleep(5000);
       assert.equal(gui.exitCode, null, "Desktop exited on launch");
       assert.equal(gui.signalCode, null, "Desktop terminated on launch");
+      if (process.platform === "linux") {
+        // A process can survive startup without ever showing a window in Xvfb.
+        const window = execFileSync("xwininfo", ["-name", "Rowbin", "-stats"], {
+          encoding: "utf8",
+          timeout: 5000,
+        });
+        assert.match(window, /Map State: IsViewable/);
+      }
     } finally {
       if (gui.exitCode === null && gui.signalCode === null)
         await new Promise<void>((done) => {
