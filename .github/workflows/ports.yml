@@ -44,7 +44,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev libdbus-1-dev libfuse2 xvfb
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev libdbus-1-dev libfuse2 xvfb x11-utils
       - run: rustup toolchain install 1.99.0 --profile minimal
       - run: rustup default 1.99.0
       - run: bun install --frozen-lockfile
@@ -76,11 +76,12 @@ jobs:
           chmod +x "${image[0]}"
           sudo dpkg -i "${deb[0]}"
           sudo dpkg -i "${deb[0]}"
-          dbus-run-session -- xvfb-run -a bun scripts/desktop/verify-release.ts /usr/bin/rowbin
+          xvfb-run -a dbus-run-session -- bun scripts/desktop/verify-release.ts /usr/bin/rowbin
           sudo dpkg -r "$(dpkg-deb -f "${deb[0]}" Package)"
           test ! -e /usr/bin/rowbin
           "${image[0]}" --appimage-extract >/dev/null
-          dbus-run-session -- xvfb-run -a bun scripts/desktop/verify-release.ts squashfs-root/usr/bin/rowbin
+          # AppRun sets up the bundled WebKit helper paths for the desktop.
+          xvfb-run -a dbus-run-session -- bun scripts/desktop/verify-release.ts squashfs-root/usr/bin/rowbin squashfs-root/AppRun
           "${image[0]}" --cli --version
       - if: runner.os == 'Windows'
         name: Install and verify Windows MSI, setup EXE and portable ZIP
