@@ -557,6 +557,7 @@ impl Store {
         crate::files::migrate(&db)?;
         crate::files::changesets::migrate(&db)?;
         crate::files::recover(&db)?;
+        crate::files::changesets::recover(&db)?;
         let workspace_id: String =
             db.query_row("SELECT id FROM workspace_identity", [], |r| r.get(0))?;
         db.execute_batch("COMMIT;")?;

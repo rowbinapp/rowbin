@@ -120,14 +120,24 @@ pub(crate) fn migrate(db: &Connection) -> Result<()> {
     );
     CREATE INDEX IF NOT EXISTS changes_by_date ON change_sets(created);
     CREATE INDEX IF NOT EXISTS changes_by_status ON change_sets(json_extract(summary,'$.status'));")?;
+    Ok(())
+}
+
+// Run after move recovery in the same startup transaction. If the last
+// selected step was published, only the terminal status was missing.
+pub(crate) fn recover(db: &Connection) -> Result<()> {
     let ids = db
         .prepare("SELECT id FROM change_sets WHERE json_extract(summary,'$.status')='applying'")?
         .query_map([], |r| r.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for id in ids {
         let mut set = load(db, &id)?;
-        set.error = Some("Review remaining changes after restart.".into());
-        set.transition(db, Status::Interrupted)?;
+        if set.rows.iter().any(|r| r.selected && r.receipt.is_none()) {
+            set.error = Some("Review remaining changes after restart.".into());
+            set.transition(db, Status::Interrupted)?;
+        } else {
+            set.transition(db, Status::Completed)?;
+        }
     }
     Ok(())
 }

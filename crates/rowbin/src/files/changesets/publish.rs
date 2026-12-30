@@ -242,6 +242,15 @@ mod tests {
 
     #[test]
     fn restart_reconciles_the_receipt_and_offers_only_unfinished_work() -> Result<()> {
+        restart_after_rename(true)
+    }
+
+    #[test]
+    fn restart_recognizes_the_last_approved_move_without_replaying_skipped_rows() -> Result<()> {
+        restart_after_rename(false)
+    }
+
+    fn restart_after_rename(include_second: bool) -> Result<()> {
         let dir = tempfile::tempdir()?;
         let root = dir.path().canonicalize()?;
         let store = Store::start(&root)?;
@@ -254,7 +263,8 @@ mod tests {
         let pending = dispatch(
             &store,
             &json!({"action":"plan","plan":{"operations":[
-                {"type":"move","path":a,"to":first},{"type":"move","path":b,"to":last}
+                {"type":"move","path":a,"to":first},
+                {"type":"move","path":b,"to":last,"selected":include_second}
             ]}}),
         )?;
         let id = pending["id"].as_str().unwrap();
@@ -280,10 +290,21 @@ mod tests {
         fs::rename(&a, &first)?;
         drop(store);
         let store = Store::start(&root)?;
-        let interrupted = dispatch(&store, &json!({"action":"show","id":id}))?;
-        assert_eq!(interrupted["status"], "interrupted");
-        assert_eq!(interrupted["counts"]["completed"], 1);
+        let recovered = dispatch(&store, &json!({"action":"show","id":id}))?;
+        assert_eq!(recovered["counts"]["completed"], 1);
         assert!(first.exists() && b.exists() && !last.exists());
+        if !include_second {
+            assert_eq!(recovered["status"], "completed");
+            assert_eq!(recovered["counts"]["skipped"], 1);
+            assert!(recovered["error"].is_null());
+            assert!(dispatch(&store, &json!({"action":"remaining","id":id})).is_err());
+            let back = dispatch(&store, &json!({"action":"undo","id":id}))?;
+            assert_eq!(back["counts"]["total"], 1);
+            assert_eq!(back["counts"]["conflicts"], 0);
+            assert_eq!(back["operations"][0]["to"], json!(a));
+            return Ok(());
+        }
+        assert_eq!(recovered["status"], "interrupted");
         let next = dispatch(&store, &json!({"action":"remaining","id":id}))?;
         assert_eq!(next["status"], "pending");
         assert_eq!(next["counts"]["total"], 1);

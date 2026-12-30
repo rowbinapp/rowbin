@@ -88,7 +88,7 @@ these tools. Its direct single-file permissions are independent.
 | Review | A preview runs the same checks without saving the changes. A revision preserves operation order, sources, grant and undo targets. It increments the version. Reading a pending review refreshes conflicts and warnings without advancing the version. |
 | Decide | Require a pending ID, matching version and an explicit confirmation to publish. A conditional SQLite update claims the exact review once. Rejection and connection changes close pending sets. |
 | Apply | Validate every selected row before the first write. Create parents before children, then move files in order through the existing file adapter. Verify each step under the database lock. Record successful operations and stop on the first failure. |
-| Recover | On startup, mark active sets interrupted. Reconcile a published rename using its journal entry. Save the move receipt with the document metadata. Never replay a filesystem operation. A crash between folder creation and its receipt may leave an unrecorded directory. |
+| Recover | On startup, reconcile published renames from the journal and save their receipts with the document metadata. Mark an active set complete if every selected step has a receipt. Otherwise mark it interrupted. Never replay a filesystem operation. A crash between folder creation and its receipt may leave an unrecorded directory. |
 | Continue or undo | Build a new proposal for selected unfinished steps, or reverse recorded moves in reverse order. Verify source and target identities again. Leave created folders intact. Undo is local and remains available after disconnecting an agent. |
 
 Schema 10 stores change sets separately from temporary approval jobs.
