@@ -5,6 +5,7 @@ use anyhow::{Context, Result, ensure};
 use image::{GrayImage, imageops};
 use std::{
     io::Write,
+    path::Path,
     process::{Command, Stdio},
 };
 
@@ -22,8 +23,19 @@ pub fn mask(image: &mut GrayImage, words: &[Word]) {
         }
     }
 }
-fn tesseract(image: &GrayImage, languages: &str, mode: &str) -> Result<String> {
+fn tesseract(
+    image: &GrayImage,
+    languages: &str,
+    mode: &str,
+    tessdata_dir: Option<&Path>,
+) -> Result<String> {
     let root = assets()?;
+    let bundled_dir = root.join("Resources/tessdata");
+    let data_dir = if mode == "0" {
+        bundled_dir.as_path()
+    } else {
+        tessdata_dir.unwrap_or(bundled_dir.as_path())
+    };
     let mut cmd = Command::new(root.join(if cfg!(windows) {
         "bin/tesseract.exe"
     } else if cfg!(target_os = "linux") {
@@ -32,7 +44,7 @@ fn tesseract(image: &GrayImage, languages: &str, mode: &str) -> Result<String> {
         "MacOS/tesseract"
     }));
     cmd.args(["stdin", "stdout", "--tessdata-dir"])
-        .arg(root.join("Resources/tessdata"))
+        .arg(data_dir)
         .args(["--dpi", "240", "--psm", mode, "-l", languages]);
     if mode != "0" {
         cmd.args(["-c", "tessedit_create_tsv=1"]);
@@ -54,6 +66,29 @@ fn tesseract(image: &GrayImage, languages: &str, mode: &str) -> Result<String> {
         "OCR failed. Verify the bundled language data or retry with fewer languages."
     );
     Ok(String::from_utf8(result.stdout)?)
+}
+fn parse_osd(raw: &str) -> (u16, Option<String>) {
+    let mut rotate = 0u16;
+    let mut script: Option<String> = None;
+    let mut script_conf = 0.0f32;
+    for line in raw.lines() {
+        if let Some(val) = line.strip_prefix("Rotate: ")
+            && let Ok(deg) = val.trim().parse::<u16>()
+        {
+            rotate = deg;
+        } else if let Some(val) = line.strip_prefix("Script: ") {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                script = Some(trimmed.to_string());
+            }
+        } else if let Some(val) = line.strip_prefix("Script confidence: ")
+            && let Ok(conf) = val.trim().parse::<f32>()
+        {
+            script_conf = conf;
+        }
+    }
+    let detected = if script_conf >= 2.0 { script } else { None };
+    (rotate, detected)
 }
 fn parse(tsv: &str, width: f32, height: f32, rotation: u16) -> Result<Vec<Word>> {
     let mut words = vec![];
@@ -105,7 +140,11 @@ fn score(words: &[Word]) -> f32 {
         .sum::<f32>();
     sum / words.len() as f32 + words.len().min(10) as f32
 }
-pub fn recognize(image: GrayImage, languages: &str) -> Result<Vec<Word>> {
+pub fn recognize(
+    image: GrayImage,
+    languages: &str,
+    tessdata_dir: Option<&Path>,
+) -> Result<(Vec<Word>, Option<String>)> {
     let ink = image
         .as_raw()
         .iter()
@@ -113,18 +152,12 @@ pub fn recognize(image: GrayImage, languages: &str) -> Result<Vec<Word>> {
         .take(1000)
         .count();
     if ink < 24 {
-        return Ok(vec![]);
+        return Ok((vec![], None));
     }
-    let orientation = if ink >= 1000 {
-        tesseract(&image, "osd", "0")?
-            .lines()
-            .find_map(|s| {
-                s.strip_prefix("Rotate: ")
-                    .and_then(|s| s.parse::<u16>().ok())
-            })
-            .unwrap_or_default()
+    let (orientation, detected_script) = if ink >= 1000 {
+        parse_osd(&tesseract(&image, "osd", "0", None)?)
     } else {
-        0
+        (0, None)
     };
     let mut best = vec![];
     for angle in [orientation, 0, 90, 270, 180]
@@ -147,11 +180,12 @@ pub fn recognize(image: GrayImage, languages: &str) -> Result<Vec<Word>> {
             bitmap,
             languages,
             if angle == orientation { "3" } else { "6" },
+            tessdata_dir,
         )?;
         let mut words = parse(&tsv, bitmap.width() as f32, bitmap.height() as f32, angle)?;
         if angle == orientation && words.is_empty() {
             words = parse(
-                &tesseract(bitmap, languages, "6")?,
+                &tesseract(bitmap, languages, "6", tessdata_dir)?,
                 bitmap.width() as f32,
                 bitmap.height() as f32,
                 angle,
@@ -164,7 +198,32 @@ pub fn recognize(image: GrayImage, languages: &str) -> Result<Vec<Word>> {
             break;
         }
     }
-    Ok(best)
+    Ok((best, detected_script))
+}
+fn is_rtl_char(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x0590..=0x05FF // Hebrew
+            | 0x0600..=0x06FF // Arabic
+            | 0x0750..=0x077F // Arabic Supplement
+            | 0x08A0..=0x08FF // Arabic Extended-A
+            | 0xFB50..=0xFDFF // Arabic Presentation Forms-A
+            | 0xFE70..=0xFEFF // Arabic Presentation Forms-B
+    )
+}
+fn row_is_rtl(row: &[Word]) -> bool {
+    let mut rtl = 0usize;
+    let mut ltr = 0usize;
+    for w in row {
+        for c in w.text.chars() {
+            if is_rtl_char(c) {
+                rtl += 1;
+            } else if c.is_alphabetic() {
+                ltr += 1;
+            }
+        }
+    }
+    rtl > 0 && rtl >= ltr
 }
 pub fn reading_order(words: &mut [Word]) {
     let mut start = 0;
@@ -175,10 +234,57 @@ pub fn reading_order(words: &mut [Word]) {
             end += 1;
         }
         let row = &mut words[start..end];
-        row.sort_by(|a, b| a.x.total_cmp(&b.x));
+        if row_is_rtl(row) {
+            row.sort_by(|a, b| b.x.total_cmp(&a.x));
+        } else {
+            row.sort_by(|a, b| a.x.total_cmp(&b.x));
+        }
         for (i, w) in row.iter_mut().enumerate() {
             w.newline = i == 0;
         }
         start = end;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn word(text: &str, x: f32, y: f32) -> Word {
+        Word {
+            text: text.into(),
+            x,
+            y,
+            w: 0.1,
+            h: 0.05,
+            angle: 0,
+            newline: false,
+            confidence: Some(90.0),
+        }
+    }
+
+    #[test]
+    fn reading_order_sorts_ltr_left_to_right_and_rtl_right_to_left() {
+        let mut words = vec![
+            word("world", 0.4, 0.1),
+            word("Hello", 0.1, 0.1),
+            word("ثاني", 0.2, 0.3),
+            word("أول", 0.7, 0.3),
+        ];
+        reading_order(&mut words);
+        let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(texts, vec!["Hello", "world", "أول", "ثاني"]);
+        assert!(words[0].newline);
+        assert!(!words[1].newline);
+        assert!(words[2].newline);
+        assert!(!words[3].newline);
+    }
+
+    #[test]
+    fn osd_parser_extracts_rotation_and_confident_script() {
+        let sample = "Page number: 0\nOrientation in degrees: 90\nRotate: 270\nOrientation confidence: 12.4\nScript: Greek\nScript confidence: 4.50\n";
+        assert_eq!(parse_osd(sample), (270, Some("Greek".into())));
+        let low = "Rotate: 0\nScript: Arabic\nScript confidence: 0.80\n";
+        assert_eq!(parse_osd(low), (0, None));
     }
 }

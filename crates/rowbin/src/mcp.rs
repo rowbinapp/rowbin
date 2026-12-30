@@ -132,7 +132,7 @@ pub(crate) fn catalog() -> Vec<Tool> {
         ),
         tool(
             "rowbin_ocr",
-            "Recognize PDF pages offline. Returns a job id. Optional page range 2:7 and comma-separated languages such as eng,rus.",
+            "Recognize PDF pages offline. Returns a job id. Optional page range 2:7 and comma-separated installed language codes such as eng or eng,deu (defaults to workspace OCR languages).",
             json!({"path":string,"range":string,"languages":string,"force":{"type":"boolean"}}),
             &["path"],
         ),

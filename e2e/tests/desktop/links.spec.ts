@@ -132,6 +132,8 @@ test("links open a cold workbook range, scanned PDF page and Word paragraph", as
   desktop.run("apply", item.id);
   const pdf = join(desktop.home, "Report.pdf");
   copyFileSync(resolve("./desktop/tests/fixtures/reader.pdf"), pdf);
+  desktop.run("ocr-packs", "default", "eng,rus");
+  await page.reload();
   await paste(page, desktop.run("link", path, "--sheet", "Sheet1", "--range", "A1:B3").appLink);
   await expect(page.locator(".file-tab.active")).toHaveText("Report.xlsx");
   await expect(page.locator(".status-bar")).toContainText("Sheet1 · A1:B3");

@@ -267,8 +267,42 @@ fn run(request: &str) -> Result<Value> {
         return Ok(json!({"image":STANDARD.encode(bytes.get_ref())}));
     }
     ensure!(p["action"] == "text", "Invalid page operation");
-    let languages = super::languages(&p)?;
-    Ok(json!(recognize(&page, &languages, p["force"] == true)?))
+    let tessdata_dir = match p["tessdataDir"].as_str() {
+        Some(dir) => {
+            let path = PathBuf::from(dir)
+                .canonicalize()
+                .context("Invalid tessdata directory")?;
+            ensure!(path.is_dir(), "Invalid tessdata directory");
+            Some(path)
+        }
+        None => None,
+    };
+    let data_dir = tessdata_dir
+        .clone()
+        .unwrap_or_else(|| root.join("Resources/tessdata"));
+    let raw_langs = p["languages"].as_str().context("Missing OCR languages")?;
+    let mut codes = Vec::new();
+    for code in raw_langs.split(['+', ',']).map(str::trim) {
+        ensure!(
+            super::packs::valid_code(code),
+            "Unsupported OCR language '{code}'"
+        );
+        ensure!(
+            data_dir.join(format!("{code}.traineddata")).is_file(),
+            "OCR language pack '{code}' is missing"
+        );
+        if !codes.contains(&code) {
+            codes.push(code);
+        }
+    }
+    ensure!(!codes.is_empty(), "Choose at least one OCR language");
+    let languages = codes.join("+");
+    Ok(json!(recognize(
+        &page,
+        &languages,
+        tessdata_dir.as_deref(),
+        p["force"] == true,
+    )?))
 }
 fn render_config(page: &PdfPage, width: f32) -> PdfRenderConfig {
     let w = page.width().value;
@@ -371,7 +405,42 @@ fn embedded(page: &PdfPage, map: [f32; 6]) -> Result<Vec<Word>> {
     }
     Ok(words)
 }
-fn recognize(page: &PdfPage, languages: &str, force: bool) -> Result<Page> {
+fn is_unspaced_cjk(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x3000..=0x303F // CJK Symbols and Punctuation
+            | 0x3040..=0x309F // Hiragana
+            | 0x30A0..=0x30FF // Katakana
+            | 0x3400..=0x4DBF // CJK Extension A
+            | 0x4E00..=0x9FFF // CJK Unified Ideographs
+            | 0xF900..=0xFAFF // CJK Compatibility Ideographs
+            | 0xFF00..=0xFFEF // Halfwidth and Fullwidth Forms
+    )
+}
+fn join_words(words: &[Word]) -> String {
+    let mut text = String::new();
+    for word in words {
+        if !text.is_empty() {
+            if word.newline {
+                text.push('\n');
+            } else {
+                let prev_cjk = text.chars().next_back().is_some_and(is_unspaced_cjk);
+                let next_cjk = word.text.chars().next().is_some_and(is_unspaced_cjk);
+                if !(prev_cjk && next_cjk) {
+                    text.push(' ');
+                }
+            }
+        }
+        text.push_str(&word.text);
+    }
+    text
+}
+fn recognize(
+    page: &PdfPage,
+    languages: &str,
+    tessdata_dir: Option<&std::path::Path>,
+    force: bool,
+) -> Result<Page> {
     let map = transform(page)?;
     let mut words = embedded(page, map)?;
     let original = words.len();
@@ -382,11 +451,13 @@ fn recognize(page: &PdfPage, languages: &str, force: bool) -> Result<Page> {
                 w * h >= 0.004
             })
     });
+    let mut detected_script = None;
     if original == 0 || force || has_images {
         let cfg = render_config(page, (page.width().value * 240. / 72.).clamp(1100., 4400.));
         let mut image = page.render_with_config(&cfg)?.as_image()?.into_luma8();
         ocr::mask(&mut image, &words);
-        let more = ocr::recognize(image, languages)?;
+        let (more, script) = ocr::recognize(image, languages, tessdata_dir)?;
+        detected_script = script;
         if !more.is_empty() {
             words.extend(more);
             if original > 0 {
@@ -404,13 +475,7 @@ fn recognize(page: &PdfPage, languages: &str, force: bool) -> Result<Page> {
     let recognized = words.len() - original;
     let confidence = (recognized > 0)
         .then(|| words.iter().filter_map(|w| w.confidence).sum::<f32>() / recognized as f32);
-    let mut text = String::new();
-    for word in &words {
-        if !text.is_empty() {
-            text.push(if word.newline { '\n' } else { ' ' });
-        }
-        text.push_str(&word.text);
-    }
+    let text = join_words(&words);
     ensure!(
         text.len() <= 1024 * 1024 && words.len() <= 50000,
         "Page text exceeds safety limits"
@@ -420,8 +485,33 @@ fn recognize(page: &PdfPage, languages: &str, force: bool) -> Result<Page> {
         words,
         method: method.into(),
         confidence,
+        detected_script,
         map,
     })
+}
+
+#[test]
+fn join_words_suppresses_spaces_between_cjk_while_keeping_latin_and_hangul() {
+    let w = |text: &str, newline: bool| Word {
+        text: text.into(),
+        x: 0.,
+        y: 0.,
+        w: 0.1,
+        h: 0.05,
+        angle: 0,
+        newline,
+        confidence: Some(90.),
+    };
+    let joined = join_words(&[
+        w("Invoice", false),
+        w("請", false),
+        w("求", false),
+        w("書", false),
+        w("2026", false),
+        w("한국어", true),
+        w("문서", false),
+    ]);
+    assert_eq!(joined, "Invoice 請求書 2026\n한국어 문서");
 }
 
 #[cfg(target_os = "macos")]

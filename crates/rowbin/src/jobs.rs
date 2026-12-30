@@ -135,7 +135,7 @@ impl Runtime {
                         "PDF files are read-only. Enrich a table instead."
                     );
                     pdf.range(src)?;
-                    crate::pdf::languages(src)?;
+                    crate::pdf::languages(&self.store, src)?;
                     src["kind"] = json!("pdf");
                 }
                 if let Some(rev) = src["revision"].as_str() {

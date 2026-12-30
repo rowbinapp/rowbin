@@ -455,7 +455,10 @@ fn backup(db: &mut Connection, dest: &Path, expected: &str) -> Result<()> {
 }
 
 #[derive(Clone)]
-pub struct Store(Arc<Mutex<Connection>>);
+pub struct Store {
+    db: Arc<Mutex<Connection>>,
+    home: Arc<PathBuf>,
+}
 fn recent(db: &Connection, path: &Path) -> Result<()> {
     let path = path.to_string_lossy();
     db.execute(
@@ -520,10 +523,16 @@ impl Store {
             db.execute_batch("ALTER TABLE share_log ADD COLUMN job TEXT")?;
         }
         db.execute_batch("COMMIT;")?;
-        Ok(Self(Arc::new(Mutex::new(db))))
+        Ok(Self {
+            db: Arc::new(Mutex::new(db)),
+            home: Arc::new(home.to_path_buf()),
+        })
+    }
+    pub fn home(&self) -> &Path {
+        &self.home
     }
     pub fn db(&self) -> Result<MutexGuard<'_, Connection>> {
-        self.0
+        self.db
             .lock()
             .map_err(|_| anyhow::anyhow!("Restart the workspace service"))
     }

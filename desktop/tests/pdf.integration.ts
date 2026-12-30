@@ -17,6 +17,7 @@ const source = fixture("reader");
 
 test("PDF pages, SQL, mixed OCR, exports and source isolation", async () => {
   await using w = await workspace();
+  await w.run("ocr-packs", "default", "eng,rus");
   const file = join(w.home, "read.pdf");
   copyFileSync(source, file);
   const result = await w.run("ocr", file);
@@ -254,8 +255,110 @@ test("MCP OCR jobs, PDF analysis and chunked exports stay inside the selected ro
   }
   expect(Buffer.concat(all)).toEqual(readFileSync(join(w.home, "shared", path)));
   await tool("ocr", { path: "../other/reader.pdf" }, "shared", "failed");
-  const txt = await tool("export", { path, format: "txt", range: "2" });
+  const txt = await tool("export", { path, format: "txt", range: "2", languages: "eng,rus" });
   const body = Buffer.from((await w.status(txt.id, "completed")).result.data, "base64").toString();
   expect(body).toContain("Москва");
   expect(body).not.toContain("Quarterly");
+}, 45000);
+
+test("OCR packs: catalog, SHA-256 verification, offline import, mixed OCR, removal and defaults", async () => {
+  const { existsSync } = await import("node:fs");
+  const { resolve } = await import("node:path");
+  const cachedGreek = resolve(import.meta.dir, "../../target/pdf-build/tessdata/ell.traineddata");
+  const bundledGerman = resolve(
+    import.meta.dir,
+    "../../target/pdf-runtime/Resources/tessdata/deu.traineddata",
+  );
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(req) {
+      const url = new URL(req.url);
+      if (url.pathname === "/pol.traineddata") return new Response("corrupted-bytes");
+      if (url.pathname === "/ell.traineddata" && existsSync(cachedGreek))
+        return new Response(Bun.file(cachedGreek));
+      return new Response("not found", { status: 404 });
+    },
+  });
+  try {
+    await using w = await workspace({
+      LANG: "en_US.UTF-8",
+      ROWBIN_TESSDATA_BASE_URL: `http://127.0.0.1:${server.port}`,
+    });
+    const catalog = await w.run("ocr-packs", "list");
+    expect(catalog.packs).toHaveLength(46);
+    expect(catalog.packs.filter((p: { bundled: boolean }) => p.bundled)).toHaveLength(8);
+    expect(catalog.defaultLanguages).toBe("eng");
+
+    // Uninstalled catalog pack gives an actionable install message.
+    const file = join(w.home, "sample.pdf");
+    copyFileSync(fixture("languages"), file);
+    await expect(w.run("ocr", file, "--range", "1", "--languages", "pol")).rejects.toThrow(
+      "not installed",
+    );
+
+    // SHA-256 mismatch is rejected and never leaves a pack behind.
+    await expect(w.run("ocr-packs", "install", "pol")).rejects.toThrow("Checksum mismatch");
+    const afterBad = await w.run("ocr-packs", "list");
+    expect(afterBad.packs.find((p: { code: string }) => p.code === "pol").installed).toBe(false);
+
+    // Offline import rejects invalid/corrupt files, reserved osd, traversal, and bundled codes.
+    const badPack = join(w.home, "broken.traineddata");
+    writeFileSync(badPack, "not a tesseract model");
+    await expect(w.run("ocr-packs", "import", badPack, "--code", "tst")).rejects.toThrow(
+      "not a valid Tesseract",
+    );
+    await expect(w.run("ocr-packs", "import", bundledGerman, "--code", "osd")).rejects.toThrow(
+      "valid 3-letter",
+    );
+    await expect(w.run("ocr-packs", "import", bundledGerman, "--code", "eng")).rejects.toThrow(
+      "already bundled",
+    );
+
+    // Import a real Tesseract 5 LSTM pack locally under custom code `tst` and run mixed OCR (`eng,tst`).
+    const localPack = join(w.home, "german-custom.traineddata");
+    copyFileSync(bundledGerman, localPack);
+    const imported = await w.run(
+      "ocr-packs",
+      "import",
+      localPack,
+      "--code",
+      "tst",
+      "--label",
+      "Custom German",
+    );
+    expect(imported.packs.find((p: { code: string }) => p.code === "tst")).toMatchObject({
+      code: "tst",
+      name: "Custom German",
+      installed: true,
+      custom: true,
+      bundled: false,
+    });
+    expect(await w.run("ocr-packs", "default", "eng,tst")).toBe("eng,tst");
+    expect((await w.run("settings")).ocrLanguages).toBe("eng,tst");
+
+    // Mixed bundled (`eng`) + user-imported (`tst`) OCR uses staged merged tessdata and recognizes German page 3.
+    const reading = await w.run("inspect", file, "--range", "3");
+    expect(reading.sections[0].method).toBe("ocr");
+    expect(reading.sections[0].text).toContain("Rechnung");
+
+    // Built-in packs cannot be removed; removing `tst` prunes it from ocrLanguages default.
+    await expect(w.run("ocr-packs", "remove", "eng")).rejects.toThrow("cannot be removed");
+    await w.run("ocr-packs", "remove", "tst");
+    expect((await w.run("settings")).ocrLanguages).toBe("eng");
+
+    // When cached Greek pack is present locally, verify full SHA-256-verified HTTPS/loopback install flow.
+    if (existsSync(cachedGreek)) {
+      const installed = await w.run("ocr-packs", "install", "ell");
+      expect(installed.packs.find((p: { code: string }) => p.code === "ell")).toMatchObject({
+        code: "ell",
+        installed: true,
+        custom: false,
+        bundled: false,
+      });
+      await w.run("ocr-packs", "remove", "ell");
+    }
+  } finally {
+    void server.stop(true);
+  }
 }, 45000);

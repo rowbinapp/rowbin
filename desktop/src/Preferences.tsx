@@ -7,6 +7,7 @@ import {
   Globe,
   Plug,
   Plus,
+  ScanText,
   SlidersHorizontal,
   Terminal,
   Trash2,
@@ -15,6 +16,7 @@ import { useEffect, useRef, useState } from "react";
 import { asError, type Integration, type Protocol, type Provider, rpc } from "./bridge";
 import { Access, Setup } from "./Connections";
 import { invalidateModels, providerName } from "./modelChoices";
+import { OcrSettings } from "./OcrLanguages";
 import { ProviderCatalog, protocols, startProviderScreen } from "./ProviderCatalog";
 import { ProviderPicker } from "./ProviderPicker";
 import { credentialStore, windows } from "./platform";
@@ -29,6 +31,7 @@ const nav = {
   setup: ["Quick setup", BookOpen],
   access: ["MCP access", Plug],
   providers: ["Providers", Cpu],
+  ocr: ["OCR languages", ScanText],
   servers: ["MCP servers", Plug],
   commands: ["Commands", Terminal],
   templates: ["Templates", FileStack],
@@ -69,6 +72,8 @@ export default function Preferences({ wb, page }: { wb: Workbench; page: Page })
             <Access wb={wb} />
           ) : page === "providers" ? (
             <Providers wb={wb} />
+          ) : page === "ocr" ? (
+            <OcrSettings wb={wb} />
           ) : page === "templates" ? (
             <TemplateLibrary wb={wb} />
           ) : (

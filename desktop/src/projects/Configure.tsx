@@ -1,6 +1,7 @@
 import { Folder, FolderPlus, Pause, Play, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { asError, basename, chooseFolder, clientName, rpc } from "../bridge";
+import { OcrLanguagePicker } from "../OcrLanguages";
 import { IconButton, Modal } from "../ui";
 import { type Project, type ProjectSpace, projectCall } from "./model";
 import { ScanLabel } from "./Navigation";
@@ -52,7 +53,9 @@ export function Configure({
   const [name, write] = useState(project?.name ?? "");
   const [roots, folders] = useState(project?.roots ?? []);
   const [ignored, exclude] = useState(project?.ignored.join("\n") ?? "");
-  const [languages, ocr] = useState(project?.layout.languages ?? "eng,rus");
+  const [languages, ocr] = useState(
+    project?.layout.languages ?? hub.wb.settings?.ocrLanguages ?? "eng",
+  );
   const [version] = useState(project?.version);
   const { act, error, pending } = useAction();
   const [available, setAvailable] = useState<{ roots: string[]; items: Candidate[] }>();
@@ -231,11 +234,14 @@ export function Configure({
               onChange={(e) => exclude(e.target.value)}
             />
           </label>
-          <label className="project-field">
-            OCR languages
-            <input value={languages} onChange={(e) => ocr(e.target.value)} />
-          </label>
-          <small>Use eng, rus, deu, fra, spa, por, ita or ukr, separated by commas.</small>
+          <div className="project-field">
+            <span>OCR languages</span>
+            <OcrLanguagePicker
+              compact
+              selected={languages.split(",").filter(Boolean)}
+              onChange={(next) => ocr(next.join(","))}
+            />
+          </div>
           {project && (
             <p>
               Removing or excluding a file also removes its indexed text and record. Changes to the

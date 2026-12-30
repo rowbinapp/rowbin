@@ -1,6 +1,7 @@
 //! File-backed PDFs. Page text, thumbnails and images are independent requests.
 //! No PDF bytes go through the whole-document draft or editor transport.
 mod ocr;
+pub mod packs;
 pub mod worker;
 use crate::store::{FileStamp, Store, now, required};
 use anyhow::{Context, Result, bail, ensure};
@@ -20,8 +21,7 @@ use std::{
 use tokio_util::sync::CancellationToken;
 
 pub const MAX_PDF: u64 = 256 * 1024 * 1024;
-const VERSION: &str = "pdfium8230-tess556-fast8741641-2";
-const PACKS: [&str; 8] = ["eng", "rus", "deu", "fra", "spa", "por", "ita", "ukr"];
+const VERSION: &str = "pdfium8230-tess556-fast8741641-3";
 
 #[derive(Serialize, Deserialize)]
 struct Book {
@@ -45,6 +45,12 @@ pub struct Page {
     pub text: String,
     pub method: String,
     pub confidence: Option<f32>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "detectedScript"
+    )]
+    pub detected_script: Option<String>,
     map: [f32; 6],
 }
 struct MetadataEntry {
@@ -103,19 +109,8 @@ pub struct Document {
     path: PathBuf,
     info: Arc<MetadataEntry>,
 }
-pub fn languages(p: &Value) -> Result<String> {
-    let s = p["languages"].as_str().unwrap_or("eng,rus");
-    let mut codes = Vec::new();
-    for code in s.split([',', '+']).map(str::trim) {
-        ensure!(
-            PACKS.contains(&code),
-            "Choose OCR languages from eng, rus, deu, fra, spa, por, ita, ukr"
-        );
-        if !codes.contains(&code) {
-            codes.push(code)
-        }
-    }
-    Ok(codes.join("+"))
+pub fn languages(store: &Store, p: &Value) -> Result<String> {
+    Ok(packs::resolve(store, p)?.tess_arg)
 }
 fn open_file(path: &Path) -> Result<File> {
     let file = crate::store::open_regular(path)?;
@@ -192,7 +187,11 @@ impl Document {
         self.len() == 0
     }
     pub fn describe(&self) -> Value {
-        json!({"pages":self.info.book.pages,"signed":self.info.book.signed,"languages":PACKS})
+        json!({
+            "pages": self.info.book.pages,
+            "signed": self.info.book.signed,
+            "languages": packs::installed_codes(self.store.home()),
+        })
     }
     pub fn range(&self, p: &Value) -> Result<RangeInclusive<usize>> {
         if let Some(selection) = p["selection"].as_str() {
@@ -242,11 +241,12 @@ impl Document {
                 text: excerpt.into(),
                 method: "excerpt".into(),
                 confidence: None,
+                detected_script: None,
                 map: [0.; 6],
             });
         }
-        let lang = languages(p)?;
-        let key = format!("{VERSION}/{lang}");
+        let resolved = packs::resolve(&self.store, p)?;
+        let key = format!("{VERSION}/{}", resolved.cache_tag);
         let request = Reading::begin(
             PageKey {
                 revision: self.revision().to_owned(),
@@ -273,12 +273,18 @@ impl Document {
                 return Ok(page);
             }
         }
-        let data = worker::invoke(
-            file,
-            json!({"action":"text","page":n,"languages":lang,"force":force}),
-            stop,
-        )
-        .with_context(|| format!("Cannot read PDF page {n}"))?;
+        let tessdata_dir = packs::stage_tessdata(self.store.home(), &resolved)?;
+        let mut payload = json!({
+            "action": "text",
+            "page": n,
+            "languages": resolved.tess_arg,
+            "force": force,
+        });
+        if let Some(dir) = tessdata_dir {
+            payload["tessdataDir"] = json!(dir);
+        }
+        let data = worker::invoke(file, payload, stop)
+            .with_context(|| format!("Cannot read PDF page {n}"))?;
         self.check()?;
         let page = serde_json::from_value::<Page>(data)?;
         let bytes = serde_json::to_vec(&page)?;
@@ -376,7 +382,7 @@ fn bind(store: &Store, src: &mut Value) -> Result<()> {
     );
     if let Some(doc) = snap.pdf {
         doc.range(src)?;
-        languages(src)?;
+        languages(store, src)?;
     }
     src["revision"] = json!(snap.rev);
     src["path"] = json!(snap.path);
@@ -474,7 +480,7 @@ pub fn run_job(job: &crate::jobs::Job) -> Result<Value> {
     }
     doc.check()?;
     Ok(
-        json!({"pages":total,"recognized":recognized,"blank":blank,"words":words,"matches":matches,"languages":languages(p)?,"revision":doc.revision()}),
+        json!({"pages":total,"recognized":recognized,"blank":blank,"words":words,"matches":matches,"languages":languages(job.db(), p)?,"revision":doc.revision()}),
     )
 }
 impl crate::jobs::Runtime {

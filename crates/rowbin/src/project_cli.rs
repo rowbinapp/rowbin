@@ -68,12 +68,15 @@ pub enum Project {
         root: Vec<PathBuf>,
         #[arg(long)]
         exclude: Vec<String>,
+        /// Comma-separated installed OCR language codes (defaults to workspace setting).
+        #[arg(long)]
+        languages: Option<String>,
         #[arg(long)]
         wait: bool,
     },
     /// Read current index state, layout, version and pending plan IDs.
     Show { project: String },
-    /// Replace name, roots or exclusions using the version from show.
+    /// Replace name, roots, exclusions or OCR languages using the version from show.
     Configure {
         project: String,
         #[arg(long)]
@@ -86,6 +89,9 @@ pub enum Project {
         exclude: Vec<String>,
         #[arg(long, conflicts_with = "exclude")]
         clear_exclusions: bool,
+        /// Comma-separated installed OCR language codes.
+        #[arg(long)]
+        languages: Option<String>,
     },
     /// Rescan changed files, or fully rebuild the local index.
     Index {
@@ -278,12 +284,17 @@ impl Project {
         let mut p=match self{
             Calculation{project,slice,value,group,category,page,project_version,epoch}=>slice.apply(page.apply(json!({"action":"calculation","project":project,"projectVersion":project_version,"epoch":epoch,"value":value,"group":group,"category":category}))),
             List=>json!({"action":"list"}),
-            Create{name,root,exclude,..}=>json!({"action":"create","roots":folders(root)?,"ignored":exclude,"name":name}),
+            Create{name,root,exclude,languages,..}=>{
+                let mut p=json!({"action":"create","roots":folders(root)?,"ignored":exclude,"name":name});
+                if let Some(languages)=languages{p["languages"]=json!(languages)}
+                p
+            }
             Show{project}=>json!({"action":"get","project":project}),
-            Configure{project,version,name,root,exclude,clear_exclusions}=>{
+            Configure{project,version,name,root,exclude,clear_exclusions,languages}=>{
                 let mut p=json!({"action":"configure","project":project,"version":version,"name":name});
                 if !root.is_empty(){p["roots"]=json!(folders(root)?)}
                 if *clear_exclusions||!exclude.is_empty(){p["ignored"]=json!(exclude)}
+                if let Some(languages)=languages{p["languages"]=json!(languages)}
                 p
             }
             Index{project,rebuild,..}=>json!({"action":"index","project":project,"rebuild":rebuild}),

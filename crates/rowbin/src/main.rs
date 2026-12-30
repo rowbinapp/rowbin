@@ -104,6 +104,32 @@ impl EvidencePage {
     }
 }
 #[derive(Subcommand)]
+enum OcrPacks {
+    /// List bundled, installed, and downloadable offline OCR language packs.
+    List,
+    /// Download and SHA-256-verify one or more catalog OCR language packs.
+    Install {
+        #[arg(required = true)]
+        codes: Vec<String>,
+    },
+    /// Remove a previously downloaded or imported OCR language pack.
+    Remove { code: String },
+    /// Import a local Tesseract .traineddata file for offline OCR.
+    Import {
+        path: PathBuf,
+        #[arg(long)]
+        code: String,
+        #[arg(long)]
+        label: Option<String>,
+    },
+    /// Set the default OCR languages shared across PDF Reader, new projects, and CLI (or --reset).
+    Default {
+        languages: Option<String>,
+        #[arg(long)]
+        reset: bool,
+    },
+}
+#[derive(Subcommand)]
 enum Dataset {
     /// Count rows or sum a column across all matching rows.
     Calculation {
@@ -123,6 +149,9 @@ enum Cmd {
     /// Analyze read-only CSV, TSV and Parquet datasets.
     #[command(subcommand)]
     Dataset(Dataset),
+    /// Manage offline OCR language packs and default OCR languages.
+    #[command(subcommand)]
+    OcrPacks(OcrPacks),
     /// Create or inspect a profile-local deep link.
     Link(chart_cli::Link),
     /// Build, review, refresh and export charts in the local workspace.
@@ -147,9 +176,9 @@ enum Cmd {
         /// A page or an inclusive range such as 2:7.
         #[arg(long)]
         range: Option<String>,
-        /// Comma-separated eng,rus,deu,fra,spa,por,ita,ukr codes.
-        #[arg(long, default_value = "eng,rus")]
-        languages: String,
+        /// Comma-separated installed OCR language codes (defaults to workspace OCR languages).
+        #[arg(long)]
+        languages: Option<String>,
         /// Reprocess cached pages and check for uncovered text.
         #[arg(long)]
         force: bool,
@@ -579,6 +608,30 @@ impl Cli {
             Cmd::Templates(Templates::Show { name }) => {
                 json!({"op":"templates","action":"show","name":name})
             }
+            Cmd::OcrPacks(OcrPacks::List) => json!({"op":"ocrPacks"}),
+            Cmd::OcrPacks(OcrPacks::Install { codes }) => {
+                let mut last = Value::Null;
+                for code in codes {
+                    last = call(json!({"op":"ocrPackInstall","code":code})).await?;
+                }
+                return Ok(last);
+            }
+            Cmd::OcrPacks(OcrPacks::Remove { code }) => {
+                json!({"op":"ocrPackRemove","code":code})
+            }
+            Cmd::OcrPacks(OcrPacks::Import { path, code, label }) => {
+                json!({"op":"ocrPackImport","path":absolute(path)?,"code":code,"label":label})
+            }
+            Cmd::OcrPacks(OcrPacks::Default { languages, reset }) => {
+                if *reset {
+                    json!({"op":"setSettings","name":"ocrLanguages","value":Value::Null})
+                } else {
+                    let value = languages
+                        .as_deref()
+                        .context("Provide comma-separated language codes or pass --reset")?;
+                    json!({"op":"setSettings","name":"ocrLanguages","value":value})
+                }
+            }
             Cmd::Status { path } => json!({"op":"stat","path":absolute(path)?}),
             Cmd::Drafts => json!({"op":"drafts"}),
             Cmd::Discard { path, revision } => {
@@ -593,7 +646,11 @@ impl Cli {
                 languages,
                 force,
             } => {
-                json!({"op":"start","mode":"ocr","path":absolute(path)?,"range":range,"languages":languages,"force":force})
+                let mut req = json!({"op":"start","mode":"ocr","path":absolute(path)?,"range":range,"force":force});
+                if let Some(languages) = languages {
+                    req["languages"] = json!(languages);
+                }
+                req
             }
             Cmd::Inspect {
                 source,

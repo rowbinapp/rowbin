@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { asError, type JobEvent, type Meta, rpc, watchPdf } from "../bridge";
+import { scriptMismatch, useOcrPacks } from "../OcrLanguages";
 import type { EditorProps } from "../session";
 import { IconButton } from "../ui";
 import PdfActions, {
@@ -143,7 +144,14 @@ function PageJump({
   );
 }
 
-export default function PdfReader({ doc, active, ask, report }: EditorProps) {
+export default function PdfReader({
+  doc,
+  active,
+  ask,
+  report,
+  ocrLanguages,
+  onOcrLanguages,
+}: EditorProps) {
   const meta = doc.meta;
   const { path, revision } = meta;
   const info = meta.pdf;
@@ -158,6 +166,7 @@ export default function PdfReader({ doc, active, ask, report }: EditorProps) {
   const [zoom, scale] = useState<number | null>(null);
   const [modal, show] = useState<PdfAction>();
   const [ocrRange, limitOcr] = useState<string>();
+  const [ocrSearch, setOcrSearch] = useState<string>();
   const [status, indicate] = useState<PageStatus>({ message: "Reading page…" });
   const [paused, pause] = useState(false);
   const [generation, renew] = useState(0);
@@ -168,7 +177,9 @@ export default function PdfReader({ doc, active, ask, report }: EditorProps) {
   const [search, setSearch] = useState("");
   const [matches, hits] = useState<SearchMatch[]>([]);
   const [hit, pick] = useState(0);
-  const [languages, setLanguages] = useState(() => doc.languages || languageSetting());
+  const { data: packsData } = useOcrPacks();
+  const [customLanguages, setCustomLanguages] = useState(() => doc.languages || "");
+  const languages = customLanguages || ocrLanguages || languageSetting();
   const watching = useRef<AbortController | null>(null);
   const activeTask = useRef(false);
   const visible = useRef<Placement[]>([]);
@@ -375,9 +386,10 @@ export default function PdfReader({ doc, active, ask, report }: EditorProps) {
     }
   }
   function updateLanguages(codes: string) {
-    setLanguages(codes);
+    setCustomLanguages(codes);
     pause(false);
-    localStorage.setItem(languageKey, codes);
+    localStorage.removeItem(languageKey);
+    void onOcrLanguages?.(codes).catch(report);
     if (codes !== languages) {
       hits([]);
       setSearch("");
@@ -632,12 +644,37 @@ export default function PdfReader({ doc, active, ask, report }: EditorProps) {
           </>
         )}
         <span className="spacer" />
+        {!task &&
+          !paused &&
+          !status.pending &&
+          (() => {
+            const mismatch = scriptMismatch(
+              status.detectedScript,
+              languages.split(",").filter(Boolean),
+              packsData?.packs,
+            );
+            return mismatch ? (
+              <button
+                type="button"
+                className="ocr-script-hint"
+                onClick={() => {
+                  setOcrSearch(mismatch.query);
+                  show("ocr");
+                }}
+              >
+                {mismatch.label} detected · Switch OCR
+              </button>
+            ) : null;
+          })()}
         <button
           className="link"
           type="button"
           title="OCR languages"
           disabled={!!task}
-          onClick={() => show("ocr")}
+          onClick={() => {
+            setOcrSearch(undefined);
+            show("ocr");
+          }}
         >
           {languages.replaceAll(",", " + ")}
         </button>
@@ -648,10 +685,12 @@ export default function PdfReader({ doc, active, ask, report }: EditorProps) {
           active={current}
           meta={meta}
           languages={languages}
+          initialSearch={ocrSearch}
           pinned={doc.pinned?.area.range}
           ocrRange={ocrRange}
           close={() => {
             limitOcr(undefined);
+            setOcrSearch(undefined);
             show(undefined);
           }}
           onLanguages={updateLanguages}

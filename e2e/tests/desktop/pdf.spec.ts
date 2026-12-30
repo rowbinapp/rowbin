@@ -8,6 +8,8 @@ test("PDF reader, selection, scanned search, navigation and searchable export", 
   page,
   desktop,
 }, info) => {
+  desktop.run("ocr-packs", "default", "eng,rus");
+  await page.reload();
   const file = join(desktop.home, "Report.pdf");
   copyFileSync(fixture, file);
   await desktop.open(file);
@@ -71,6 +73,8 @@ test("PDF recognition settings, page restrictions and local SQL", async ({
   page,
   desktop,
 }, info) => {
+  desktop.run("ocr-packs", "default", "eng,rus");
+  await page.reload();
   const file = join(desktop.home, "Review.pdf");
   copyFileSync(fixture, file);
   await desktop.open(file);
@@ -109,6 +113,8 @@ test("pinning a scanned word keeps its page number and excludes nearby text", as
   page,
   desktop,
 }) => {
+  desktop.run("ocr-packs", "default", "eng,rus");
+  await page.reload();
   const file = join(desktop.home, "Invoice.pdf");
   copyFileSync(fixture, file);
   await desktop.open(file);
@@ -159,4 +165,58 @@ test("OCR cache controls, completion in Activity, and PDF accessibility", async 
   await page.getByRole("button", { name: "Agent Activity", exact: true }).click();
   await page.locator(".job-item").filter({ hasText: "Recognize text" }).first().click();
   await expect(page.locator(".pdf-summary")).toContainText("2 pages read · 2 with OCR");
+});
+
+test("Settings OCR languages catalog search, offline import, shared defaults and accessibility", async ({
+  page,
+  desktop,
+}) => {
+  await page.getByRole("button", { name: /Settings/ }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "OCR languages" }).click();
+  await expect(
+    settings.getByRole("group", { name: "Offline languages" }).getByRole("checkbox"),
+  ).toHaveCount(8);
+
+  // Search catalog by English name, native name, and script.
+  const search = settings.getByLabel("Search OCR languages");
+  await search.fill("Ελληνικά");
+  await expect(settings.locator(".ocr-catalog-item")).toContainText(["Greek"]);
+  await search.fill("日本語");
+  await expect(settings.locator(".ocr-catalog-item")).toContainText(["Japanese"]);
+  await search.fill("");
+
+  // Import a local .traineddata file offline, save as workspace default, and verify persistence.
+  const localPack = join(desktop.home, "tst.traineddata");
+  copyFileSync(resolve("./target/pdf-runtime/Resources/tessdata/deu.traineddata"), localPack);
+  desktop.traineddataPath = localPack;
+  await settings.getByRole("button", { name: /Import local .traineddata file/ }).click();
+  await settings.getByRole("button", { name: "Choose .traineddata file" }).click();
+  await expect(settings.getByLabel("Language code")).toHaveValue("tst");
+  await settings.getByLabel("Display name").fill("Custom German");
+  await settings.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(
+    settings
+      .getByRole("group", { name: "Offline languages" })
+      .getByRole("checkbox", { name: "Custom German" }),
+  ).toBeChecked();
+  await settings.getByRole("button", { name: "Save defaults" }).click();
+  await expect(settings).toContainText("Saved default OCR languages");
+  await expectDesktopAccessibility(page);
+  await page.keyboard.press("Escape");
+
+  // Reloading preserves the shared default across PDF Reader and New Project modal.
+  await page.reload();
+  const file = join(desktop.home, "Check.pdf");
+  copyFileSync(fixture, file);
+  await desktop.open(file);
+  await expect(page.locator(".pdf-reader").getByTitle("OCR languages")).toContainText("tst");
+
+  // Remove the imported pack in Settings -> OCR languages and verify clean fallback.
+  await page.getByRole("button", { name: /Settings/ }).click();
+  await settings.getByRole("button", { name: "OCR languages" }).click();
+  await settings.getByRole("button", { name: "Remove Custom German pack" }).click();
+  await expect(
+    settings.getByRole("group", { name: "Offline languages" }).getByRole("checkbox"),
+  ).toHaveCount(8);
 });

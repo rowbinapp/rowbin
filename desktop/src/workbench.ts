@@ -27,6 +27,7 @@ export type Page =
   | "setup"
   | "access"
   | "providers"
+  | "ocr"
   | "servers"
   | "commands"
   | "templates";
@@ -66,6 +67,14 @@ export class Workbench {
     return this.workspace.tools;
   }
   private featureRevision = 0;
+  async saveOcrLanguages(value: string | null) {
+    const saved = await rpc<string>("setSettings", { name: "ocrLanguages", value });
+    if (this.settings) {
+      this.settings = { ...this.settings, ocrLanguages: saved };
+      this.notify();
+    }
+    return saved;
+  }
   async saveFeatures(value: WorkspaceFeatures, continueSetup = false) {
     if (!this.settings) throw Error("Wait for workspace settings to load.");
     const saved = await rpc<WorkspaceFeatures>("setSettings", { name: "workspaceFeatures", value });

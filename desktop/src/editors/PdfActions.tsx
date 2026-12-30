@@ -1,27 +1,12 @@
 import { Download, FileScan, Pin, ScanText } from "lucide-react";
 import { useState } from "react";
 import { destination, type Meta } from "../bridge";
+import { languageDisplayName, OcrLanguagePicker, useOcrPacks } from "../OcrLanguages";
 import { Modal } from "../ui";
 
-const languages = {
-  eng: "English",
-  rus: "Russian",
-  deu: "German",
-  fra: "French",
-  spa: "Spanish",
-  por: "Portuguese",
-  ita: "Italian",
-  ukr: "Ukrainian",
-};
 export const languageKey = "pdf-ocr-languages";
-export function languageSetting() {
-  return (
-    localStorage
-      .getItem(languageKey)
-      ?.split(",")
-      .filter((code) => Object.hasOwn(languages, code))
-      .join(",") || "eng,rus"
-  );
+export function languageSetting(fallback?: string) {
+  return fallback || localStorage.getItem(languageKey) || "eng";
 }
 export function normalizeRange(raw: string, total: number) {
   const values = raw.trim().split(/\s*[:–-]\s*/);
@@ -52,6 +37,7 @@ export default function PdfActions({
   meta,
   active,
   languages: codes,
+  initialSearch,
   close,
   onLanguages,
   onPin,
@@ -65,6 +51,7 @@ export default function PdfActions({
   meta: Meta;
   active: number;
   languages: string;
+  initialSearch?: string;
   close: () => void;
   onLanguages: (next: string) => void;
   onPin: (range?: string) => void;
@@ -74,6 +61,7 @@ export default function PdfActions({
   report: (error: unknown) => void;
   clear: () => void;
 }) {
+  const { data: packsData } = useOcrPacks();
   const info = meta.pdf;
   const total = info?.pages.length ?? 0;
   const all = `1:${total}`;
@@ -84,7 +72,7 @@ export default function PdfActions({
         ? (ocrRange ?? pinned ?? all)
         : all,
   );
-  const [pack, select] = useState(codes.split(","));
+  const [pack, select] = useState(codes.split(",").filter(Boolean));
   const [force, refresh] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [format, choose] = useState(info?.signed ? "pdf" : "searchable-pdf");
@@ -175,7 +163,7 @@ export default function PdfActions({
                 Recognition languages ·{" "}
                 {codes
                   .split(",")
-                  .map((id) => languages[id as keyof typeof languages])
+                  .map((id) => languageDisplayName(id, packsData?.packs))
                   .join(", ")}
               </p>
             )}
@@ -187,21 +175,12 @@ export default function PdfActions({
               Recognition runs on this computer. Pages with embedded text use it first. Choose the
               languages in the document for better results.
             </p>
-            <fieldset className="pdf-languages">
-              <legend>Offline languages</legend>
-              {Object.entries(languages).map(([id, label]) => (
-                <label key={id} className="check">
-                  <input
-                    type="checkbox"
-                    checked={pack.includes(id)}
-                    onChange={(e) =>
-                      select(e.target.checked ? [...pack, id] : pack.filter((code) => code !== id))
-                    }
-                  />
-                  {label}
-                </label>
-              ))}
-            </fieldset>
+            <OcrLanguagePicker
+              compact
+              selected={pack}
+              onChange={select}
+              initialSearch={initialSearch}
+            />
           </>
         )}
         {pageChoice && (
