@@ -12,6 +12,13 @@ Open a folder from **Files**. Use **New folder** to organize it. Choose
 it to Trash. A move keeps the draft, saved history and Rowbin links together.
 Images, archives and other files without a reader have file actions too.
 
+To try a batch, select several files in a folder and choose **Rename** or
+**Move**. Check the preview and choose **Review changes**. Your saved
+proposal appears in **Review inbox**. Correct a destination or skip a row,
+save the review, then apply it. **Agent Activity** keeps the result. If
+part of the batch stopped, choose **Review remaining**. **Undo** prepares
+a separate review for unchanged files. New folders stay in place.
+
 Choose **New project** to make a folder searchable. Under **Files → Add
 files**, **Link in place** keeps an outside file at its original path and
 out of project search. **Copy into project** saves a separate copy that
@@ -64,6 +71,10 @@ Open a file, select the relevant text or cells, then choose **⌘J → Ask → M
 Check the task before pasting it into your client. The selection describes the task.
 The connection determines which files the client can read.
 
+For file organization, ask the client to use `rowbin_propose_changeset` and
+return one review link. The batch needs your approval in Rowbin. The
+connection's separate permissions for direct file operations still apply.
+
 Use **⇧⌘J** for Agent Activity and the **Review inbox** for pending decisions.
 You can also configure a provider in Settings and run an action in Rowbin.
 Remote providers and external clients may receive data you share with them.
@@ -74,6 +85,7 @@ Run these commands from the folder containing this guide and the portable app.
 
 ```sh
 ./rowbin --version
+./rowbin changes list
 ./rowbin list Examples
 ./rowbin --json status Examples/Sales.csv
 ./rowbin inspect Examples/Sales.csv
