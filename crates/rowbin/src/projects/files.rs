@@ -155,3 +155,62 @@ pub(super) fn add(store: &Store, proj: &Project, p: &Value) -> Result<Value> {
         json!({"fileId":id,"linked":!inside,"copied":false,"path":path,"supported":formats::kind(&path).is_ok()}),
     )
 }
+
+// Apply the same exclusions to reviews and to the index. Do not copy
+// project metadata between two projects when a file crosses their roots.
+fn contains(proj: &Project, path: &Path) -> bool {
+    proj.allows(path)
+        && proj.roots.iter().any(|root| {
+            path.strip_prefix(root).ok().is_some_and(|rel| {
+                !rel.ancestors().skip(1).any(|dir| {
+                    matches!(
+                        dir.file_name().and_then(|n| n.to_str()),
+                        Some("node_modules" | "__MACOSX")
+                    ) || matches!(
+                        dir.extension().and_then(|n| n.to_str()),
+                        Some("app" | "bundle" | "photoslibrary")
+                    )
+                })
+            })
+        })
+}
+
+pub(crate) fn leaving(db: &Connection, path: &Path, to: &Path) -> Result<Vec<String>> {
+    let mut names = vec![];
+    let mut q = db.prepare("SELECT id FROM projects ORDER BY id")?;
+    for id in q.query_map([], |r| r.get::<_, String>(0))? {
+        let proj = load(db, &id?)?;
+        if contains(&proj, path) && !contains(&proj, to) {
+            names.push(format!("Leaves project “{}”", proj.name));
+        }
+    }
+    Ok(names)
+}
+
+// Change the locator of the existing record in the move transaction. The
+// next scan can then see a reused original name as a separate document.
+pub(crate) fn renamed(db: &Connection, path: &Path, to: &Path) -> Result<()> {
+    let ids = db
+        .prepare("SELECT project FROM project_files WHERE path=?")?
+        .query_map([path.to_str()], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for id in ids {
+        let proj = load(db, &id)?;
+        if contains(&proj, to) && contains(&proj, path) {
+            db.execute(
+                "UPDATE project_files SET path=?1,name=?2 WHERE project=?3 AND path=?4",
+                params![
+                    to.to_str(),
+                    to.file_name().and_then(|n| n.to_str()),
+                    id,
+                    path.to_str()
+                ],
+            )?;
+        }
+        db.execute(
+            "UPDATE projects SET epoch=epoch+1,scan=max(scan,1) WHERE id=?",
+            [id],
+        )?;
+    }
+    Ok(())
+}

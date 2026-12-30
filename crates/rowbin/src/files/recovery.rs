@@ -20,6 +20,14 @@ pub(crate) fn migrate(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS pending_moves(
         src TEXT PRIMARY KEY, dest TEXT UNIQUE NOT NULL, revision TEXT NOT NULL, fingerprint TEXT NOT NULL, metadata_only INTEGER NOT NULL
     );")?;
+    let has_step: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('pending_moves') WHERE name='step')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_step {
+        db.execute_batch("ALTER TABLE pending_moves ADD COLUMN step TEXT")?;
+    }
     Ok(())
 }
 fn finish(db: &Connection, path: &Path, dest: &Path, revision: &str) -> Result<()> {
@@ -29,6 +37,7 @@ fn finish(db: &Connection, path: &Path, dest: &Path, revision: &str) -> Result<(
         "INSERT INTO file_moves(src,dest,revision,document) VALUES(?,?,?,?)",
         params![src, to, revision, crate::links::document_id(db, path)?],
     )?;
+    crate::projects::files::renamed(db, path, dest)?;
     db.execute("DELETE FROM recent WHERE path=?", [&to])?;
     for table in [
         "drafts",
@@ -48,7 +57,7 @@ fn finish(db: &Connection, path: &Path, dest: &Path, revision: &str) -> Result<(
 }
 pub(crate) fn recover(db: &Connection) -> Result<()> {
     let pending = db
-        .prepare("SELECT src,dest,revision,fingerprint,metadata_only FROM pending_moves")?
+        .prepare("SELECT src,dest,revision,fingerprint,metadata_only,step FROM pending_moves")?
         .query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -56,10 +65,11 @@ pub(crate) fn recover(db: &Connection) -> Result<()> {
                 r.get::<_, String>(2)?,
                 r.get::<_, String>(3)?,
                 r.get::<_, bool>(4)?,
+                r.get::<_, Option<String>>(5)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    for (src, to, revision, fingerprint, metadata_only) in pending {
+    for (src, to, revision, fingerprint, metadata_only, step) in pending {
         let path = Path::new(&src);
         let dest = Path::new(&to);
         // Do not guess if a volume is offline. If a name has been reused,
@@ -82,6 +92,10 @@ pub(crate) fn recover(db: &Connection) -> Result<()> {
                 revision
             };
             workspace::record(db, dest, &current, "move")?;
+            if let Some(step) = step {
+                let step: super::changesets::Step = serde_json::from_str(&step)?;
+                step.moved(db, &current, stamp)?;
+            }
         } else {
             db.execute("DELETE FROM pending_moves WHERE src=?", [&src])?;
         }
@@ -96,12 +110,13 @@ pub(super) fn publish(
     rev: &str,
     stamp: FileStamp,
     metadata_only: bool,
+    step: Option<&super::changesets::Step>,
 ) -> Result<String> {
     let src = path.to_string_lossy();
     let to = dest.to_string_lossy();
     db.execute(
-        "INSERT INTO pending_moves(src,dest,revision,fingerprint,metadata_only) VALUES(?,?,?,?,?)",
-        params![src, to, rev, stamp.fingerprint(), metadata_only],
+        "INSERT INTO pending_moves(src,dest,revision,fingerprint,metadata_only,step) VALUES(?,?,?,?,?,?)",
+        params![src, to, rev, stamp.fingerprint(), metadata_only,step.map(serde_json::to_string).transpose()?],
     )?;
     let result = (|| -> Result<String> {
         let tx = db.transaction()?;
@@ -124,6 +139,14 @@ pub(super) fn publish(
             rev.to_owned()
         };
         workspace::record(&tx, dest, &current, "move")?;
+        if let Some(step) = step {
+            let post = FileStamp::read(&open_regular(dest)?)?;
+            ensure!(
+                post.fingerprint() == stamp.fingerprint(),
+                "Moved file changed. Restart to reconcile its history."
+            );
+            step.moved(&tx, &current, post)?;
+        }
         tx.commit()
             .context("File moved. Restart Rowbin to recover its history.")?;
         Ok(current)
@@ -209,7 +232,7 @@ mod tests {
             )?;
             let stamp = FileStamp::read(&open_regular(&src)?)?;
             store.db()?.execute(
-                "INSERT INTO pending_moves VALUES(?,?,?,?,0)",
+                "INSERT INTO pending_moves(src,dest,revision,fingerprint,metadata_only) VALUES(?,?,?,?,0)",
                 params![
                     src.to_str(),
                     to.to_str(),

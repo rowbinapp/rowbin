@@ -1,5 +1,6 @@
 //! Built-in file operations. Clients select an operation. The broker owns
 //! permissions, revision checks and publication regardless of the caller.
+pub(crate) mod changesets;
 mod local;
 mod recovery;
 
@@ -23,6 +24,8 @@ pub enum Operation {
     Move,
     Duplicate,
     Trash,
+    ProposeChangeSet,
+    GetChangeSet,
 }
 
 pub(crate) struct Spec {
@@ -41,12 +44,17 @@ enum Target {
     Folder,
     Editable,
     Regular,
+    ChangeSet,
 }
 
 impl Spec {
     pub(crate) fn validate_arguments(&self, args: &Value) -> Result<()> {
         for key in self.required {
-            required(args, key)?;
+            if *key == "operations" {
+                ensure!(args[*key].is_array(), "Supply operations");
+            } else {
+                required(args, key)?;
+            }
         }
         for key in self.optional {
             ensure!(
@@ -129,6 +137,26 @@ const OPS: &[Spec] = &[
         optional: &[],
         permissions: &["read", "trash"],
     },
+    Spec {
+        action: ProposeChangeSet,
+        target: Target::ChangeSet,
+        wire: "proposeChangeset",
+        tool: "rowbin_propose_changeset",
+        help: "Propose up to 100 file moves or renames and 100 folder creations. Supply relative paths, the revision from rowbin_status for each file and a title. Return appLink for local review. No files change until a person approves in Rowbin.",
+        required: &["title", "operations"],
+        optional: &[],
+        permissions: &["read", "propose"],
+    },
+    Spec {
+        action: GetChangeSet,
+        target: Target::ChangeSet,
+        wire: "getChangeset",
+        tool: "rowbin_get_changeset",
+        help: "Inspect this connection's change set, its conflicts and outcomes by ID. Cannot approve or undo.",
+        required: &["id"],
+        optional: &[],
+        permissions: &["read", "propose"],
+    },
 ];
 
 impl Operation {
@@ -154,6 +182,9 @@ pub(crate) fn tools(read_only: bool) -> impl Iterator<Item = rmcp::model::Tool> 
             let mut fields = json!({});
             for key in spec.required.iter().chain(spec.optional) {
                 fields[*key] = json!({"type":"string"});
+            }
+            if spec.action == ProposeChangeSet {
+                fields["operations"] = changesets::operations_schema();
             }
             mcp::tool(spec.tool, spec.help, fields, spec.required)
         })
@@ -278,6 +309,9 @@ fn validate<'a>(store: &Store, spec: &Spec, p: &'a Value) -> Result<Scope<'a>> {
 /// names. Never treat this as permission to skip the execution-time checks.
 pub(crate) fn preflight(store: &Store, tool: &str, p: &mut Value) -> Result<()> {
     if let Some(spec) = by_tool(tool) {
+        if spec.target == Target::ChangeSet {
+            return changesets::preflight(store, p);
+        }
         let scope = validate(store, spec, p)?;
         if let Some((id, stamp)) = local::preflight(store, &scope, spec.action, p)? {
             p["pendingFile"] = json!(id);
@@ -287,8 +321,11 @@ pub(crate) fn preflight(store: &Store, tool: &str, p: &mut Value) -> Result<()> 
     Ok(())
 }
 pub(crate) fn execute(store: &Store, spec: &Spec, p: &Value) -> Result<Value> {
+    if spec.target == Target::ChangeSet {
+        return changesets::shared(store, p);
+    }
     let scope = validate(store, spec, p)?;
-    local::execute(store, &scope, spec.action, p)
+    local::execute(store, &scope, spec.action, p, None)
 }
 pub(crate) use recovery::{migrate, recover};
 

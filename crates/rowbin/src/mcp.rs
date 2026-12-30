@@ -338,6 +338,12 @@ impl Access {
 pub(crate) fn file_request(root: &Path, op: &str, mut p: Value, has_path: bool) -> Result<Value> {
     if let Some(spec) = crate::files::by_tool(op) {
         spec.validate_arguments(&p)?;
+        if matches!(
+            spec.action,
+            crate::files::Operation::ProposeChangeSet | crate::files::Operation::GetChangeSet
+        ) {
+            return Ok(json!({"op":spec.wire,"plan":p,"root":root}));
+        }
         let path = match p["path"].as_str() {
             Some("" | ".") | None if op == "list" => root.to_owned(),
             _ => scoped(root, required(&p, "path")?)?,

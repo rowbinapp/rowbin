@@ -34,7 +34,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 // Version 7 opens datasets without transferring their bytes to the editor.
 // Version 8 adds revision-bound calculation evidence and record links.
 // Version 9 adds scoped file management, stable identities and local project links.
-pub const VERSION: u32 = 9;
+// Version 10 adds durable change sets and the shared review queue.
+pub const VERSION: u32 = 10;
 pub const MAX_MESSAGE: usize = 128 * 1024 * 1024;
 
 #[cfg(unix)]

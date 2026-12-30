@@ -216,9 +216,30 @@ struct Known {
     state: String,
 }
 fn scan(store: &Store, proj: &Project, mode: i64, stop: &CancellationToken) -> Result<()> {
+    // A folder snapshot taken before a Rowbin move can no longer be
+    // matched by path. Discard it before it can reassign the old record.
+    let cursor = |db: &Connection| {
+        db.query_row("SELECT coalesce(max(seq),0) FROM file_moves", [], |row| {
+            row.get::<_, i64>(0)
+        })
+    };
+    let before = cursor(&*store.db()?)?;
+    let changed_location = |db: &Connection| -> Result<bool> {
+        if cursor(db)? == before {
+            return Ok(false);
+        }
+        db.execute(
+            "UPDATE projects SET scan=max(scan,?1) WHERE id=?2",
+            params![mode.max(1), proj.id],
+        )?;
+        Ok(true)
+    };
     let paths = collect(proj, stop)?;
     let mut known = {
         let db = store.db()?;
+        if changed_location(&db)? {
+            return Ok(());
+        }
         let mut q =
             db.prepare("SELECT id,path,stamp,identity,state FROM project_files WHERE project=?")?;
         q.query_map([&proj.id], |r| {
@@ -275,6 +296,9 @@ fn scan(store: &Store, proj: &Project, mode: i64, stop: &CancellationToken) -> R
             continue;
         }
         let mut db = store.db()?;
+        if changed_location(&db)? {
+            return Ok(());
+        }
         let tx = db.transaction()?;
         if stop.is_cancelled() {
             bail!("Index paused")
@@ -330,6 +354,9 @@ fn scan(store: &Store, proj: &Project, mode: i64, stop: &CancellationToken) -> R
             continue;
         }
         let mut db = store.db()?;
+        if changed_location(&db)? {
+            return Ok(());
+        }
         let tx = db.transaction()?;
         ensure!(!stop.is_cancelled(), "Index paused");
         tx.execute("UPDATE project_files SET state='missing',count=0,error='File moved or deleted' WHERE id=?",[&file.id])?;

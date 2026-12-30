@@ -1,3 +1,4 @@
+mod changes_cli;
 mod chart_cli;
 mod project_cli;
 use anyhow::{Context, Result, bail, ensure};
@@ -147,6 +148,9 @@ enum Dataset {
 }
 #[derive(Subcommand)]
 enum Cmd {
+    /// Plan and review file moves, renames and new folders.
+    #[command(subcommand)]
+    Changes(changes_cli::Changes),
     /// Analyze read-only CSV, TSV and Parquet datasets.
     #[command(subcommand)]
     Dataset(Dataset),
@@ -650,6 +654,7 @@ impl Cli {
                 return Ok(json!({"opened":path}));
             }
             Cmd::Dataset(Dataset::Calculation{path,sum,search,revision,page})=>page.apply(json!({"op":"datasetCalculation","path":absolute(path)?,"sum":sum,"search":search,"revision":revision})),
+            Cmd::Changes(cmd) => cmd.request()?,
             Cmd::Health => json!({"op":"health"}),
             Cmd::Settings => json!({"op":"settings"}),
             Cmd::Templates(Templates::List) => json!({"op":"templates","action":"list"}),
@@ -1061,7 +1066,16 @@ async fn main() -> ExitCode {
         }
     };
     match args.request().await {
-        Ok(data) => {
+        Ok(mut data) => {
+            // A partial execution is inspectable, but must stop scripts
+            // which would otherwise assume every selected file moved.
+            let interrupted = matches!(
+                args.command,
+                Cmd::Changes(changes_cli::Changes::Apply { .. })
+            ) && data["status"] == "interrupted";
+            if interrupted {
+                data["exitCode"] = json!(3);
+            }
             if !data.is_null() {
                 if args.json || args.stream {
                     println!("{data}")
@@ -1076,7 +1090,11 @@ async fn main() -> ExitCode {
                     println!("{}", serde_json::to_string_pretty(&data).unwrap());
                 }
             }
-            ExitCode::SUCCESS
+            if interrupted {
+                ExitCode::from(3)
+            } else {
+                ExitCode::SUCCESS
+            }
         }
         Err(e) => {
             let message = format!("{e:#}");

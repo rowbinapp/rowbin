@@ -223,10 +223,7 @@ pub(super) fn prepare(db: &Store, p: &Value) -> Result<Value> {
             "File organization denied by this connection"
         );
         let input = p["sources"].as_array().context("Choose source files")?;
-        ensure!(
-            (1..=12).contains(&input.len()),
-            "Choose one to twelve files"
-        );
+        ensure!((1..=100).contains(&input.len()), "Choose one to 100 files");
         let mut files = vec![];
         for src in input {
             ensure!(

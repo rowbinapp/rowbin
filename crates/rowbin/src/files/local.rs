@@ -204,7 +204,7 @@ fn status(store: &Store, scope: &Scope, path: &Path, fallback: bool) -> Result<V
     state.meta["fileId"] = json!(links::document_id(&db, path)?);
     Ok(state.meta)
 }
-fn unused(db: &Connection, dest: &Path) -> Result<()> {
+pub(super) fn unused(db: &Connection, dest: &Path) -> Result<()> {
     ensure!(
         !dest.try_exists()? && !dest.is_symlink(),
         "Destination already exists"
@@ -292,6 +292,7 @@ pub(super) fn preflight(
     let path = Path::new(required(p, "path")?);
     match op {
         List | Status => Ok(None),
+        ProposeChangeSet | GetChangeSet => anyhow::bail!("Use the change set handler"),
         Create | Mkdir => {
             let db = store.db()?;
             scope.check(&db)?;
@@ -317,7 +318,13 @@ pub(super) fn preflight(
     }
 }
 
-pub(super) fn execute(store: &Store, scope: &Scope, op: Operation, p: &Value) -> Result<Value> {
+pub(super) fn execute(
+    store: &Store,
+    scope: &Scope,
+    op: Operation,
+    p: &Value,
+    step: Option<&super::changesets::Step>,
+) -> Result<Value> {
     use Operation::*;
     ensure!(
         !Path::new(required(p, "path")?).is_symlink(),
@@ -338,7 +345,13 @@ pub(super) fn execute(store: &Store, scope: &Scope, op: Operation, p: &Value) ->
         Mkdir => {
             let db = store.db()?;
             scope.check(&db)?;
+            if let Some(step) = step {
+                step.check(&db, &path, None)?;
+            }
             fs::create_dir(&path)?;
+            if let Some(step) = step {
+                step.created(&db, &path)?;
+            }
             return Ok(json!({"path":path,"folder":true}));
         }
         Create => return create(store, scope, &path, p),
@@ -361,6 +374,9 @@ pub(super) fn execute(store: &Store, scope: &Scope, op: Operation, p: &Value) ->
         if op == Move {
             state.verify(&db, &path)?;
             let file_id = links::document_id(&db, &path)?;
+            if let Some(step) = step {
+                step.check(&db, &dest, Some(&state.meta))?;
+            }
             let revision = recovery::publish(
                 &mut db,
                 &path,
@@ -368,6 +384,7 @@ pub(super) fn execute(store: &Store, scope: &Scope, op: Operation, p: &Value) ->
                 rev,
                 stamp,
                 state.meta["supported"] == false,
+                step,
             )?;
             return Ok(json!({"from":path,"path":dest,"revision":revision,"fileId":file_id}));
         }

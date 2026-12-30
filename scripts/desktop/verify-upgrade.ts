@@ -111,8 +111,8 @@ try {
   });
   const { project, g, chart, link, draft, pending, features, pins, legacy } = state;
   const dest = join(root, "moved.md");
-  const { id, latest } = await broker(current, 9, async (run, call) => {
-    assert.equal(run("health").version, "0.9.0");
+  const { id, latest } = await broker(current, 10, async (run, call) => {
+    assert.equal(run("health").version, "0.10.0");
     assert.equal(run("settings").versionHistoryLimit, 30);
     assert.deepEqual(run("versions", "list", large), legacy);
     run("versions", "limit", "60");
@@ -143,10 +143,17 @@ try {
     assert.equal(meta.revision, draft.revision);
     assert.deepEqual(run("versions", "list", note).versions, pins.versions);
     assert.equal(run("link", "--resolve", link).path, note);
-    run("move", note, "--to", dest, "--revision", meta.revision);
+    const plan = await call({
+      op: "changes",
+      action: "plan",
+      plan: { operations: [{ type: "move", path: note, to: dest, revision: meta.revision }] },
+    });
+    const result = run("changes", "apply", plan.id, "--version", String(plan.version), "--confirm");
+    assert.equal(result.status, "completed");
+    assert.equal(result.counts.completed, 1);
     return { id: meta.fileId, latest: mixed.versions[0] };
   });
-  await broker(current, 9, async (run, call) => {
+  await broker(current, 10, async (run, call) => {
     assert.equal(run("settings").versionHistoryLimit, 60);
     for (const [version, expected] of [
       [legacy.versions[0], original],
@@ -157,6 +164,9 @@ try {
       assert.equal(Buffer.from(restored.data, "base64").toString(), expected);
     }
     assert.equal(readFileSync(large, "utf8"), `${original}New version`);
+    const [set] = run("changes", "list");
+    assert.equal(set.status, "completed");
+    assert.equal(run("changes", "show", set.id).operations[0].to, dest);
     assert.equal(run("link", "--resolve", link).path, dest);
     assert.equal(run("status", dest).fileId, id);
     assert.equal(run("status", dest).revision, draft.revision);
@@ -167,7 +177,7 @@ try {
     assert.equal(readFileSync(dest, "utf8"), "Original");
   });
   console.log(
-    `${old} → schema 9 passed. Legacy and chunked versions, draft, originals, pin, proposal, link, project, chart, preferences and MCP grant survived upgrade, move and restart.`,
+    `${old} → 0.10.0 passed. Legacy and chunked versions, draft, originals, pin, proposal, link, project, chart, preferences and MCP grant survived upgrade, reviewed move and restart.`,
   );
 } finally {
   rmSync(home, { recursive: true, force: true });

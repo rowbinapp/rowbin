@@ -15,7 +15,9 @@ mod content;
 mod storage_tests;
 use content::usage;
 
-pub const SCHEMA: i64 = 9;
+// Preview 8 introduced the move journal step, preview 9 chunked history.
+// Both need an upgrade so older builds cannot open a combined workspace.
+pub const SCHEMA: i64 = 10;
 const DEFAULT_COUNT: i64 = 30;
 const BYTES: i64 = 2_000_000_000;
 
@@ -341,11 +343,51 @@ mod tests {
     }
 
     #[test]
+    fn preview_profiles_upgrade_to_both_change_sets_and_chunked_history() -> Result<()> {
+        for schema in [8, 9] {
+            let root = tempfile::tempdir()?;
+            let file = root.path().join("workspace.sqlite3");
+            let db = Connection::open(&file)?;
+            // The change-set preview already has a journal step. The history
+            // preview has chunked content and the earlier move journal.
+            db.execute_batch(
+                "CREATE TABLE pending_moves(
+                src TEXT PRIMARY KEY, dest TEXT UNIQUE NOT NULL, revision TEXT NOT NULL,
+                fingerprint TEXT NOT NULL, metadata_only INTEGER NOT NULL
+            )",
+            )?;
+            if schema == 8 {
+                db.execute_batch("ALTER TABLE pending_moves ADD COLUMN step TEXT")?;
+                db.execute_batch(
+                    "CREATE TABLE version_content(
+                    digest TEXT PRIMARY KEY, body BLOB NOT NULL
+                )",
+                )?;
+            } else {
+                migrate(&db)?;
+            }
+            db.pragma_update(None, "user_version", schema)?;
+            drop(db);
+            let store = Store::start(root.path())?;
+            let db = store.db()?;
+            assert_eq!(
+                db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?,
+                10
+            );
+            db.prepare("SELECT step FROM pending_moves")?;
+            db.prepare("SELECT body FROM change_sets")?;
+            db.prepare("SELECT raw_size, parts FROM version_content")?;
+            db.prepare("SELECT chunk FROM version_parts")?;
+        }
+        Ok(())
+    }
+
+    #[test]
     fn unsupported_profiles_are_left_untouched() -> Result<()> {
         let root = tempfile::tempdir()?;
         let file = root.path().join("workspace.sqlite3");
         let db = Connection::open(&file)?;
-        for schema in [8, 99] {
+        for schema in [SCHEMA + 1, 99] {
             db.pragma_update(None, "user_version", schema)?;
             assert!(Store::start(root.path()).is_err());
             assert_eq!(
