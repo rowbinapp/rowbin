@@ -3,13 +3,13 @@
   <h1>Rowbin</h1>
   <p><strong>A local workspace for documents, data, and AI&nbsp;agents.</strong></p>
   <p>
-    <a href="#quick-start"><img src="assets/readme/mac.svg" alt="macOS 14+ on Apple Silicon" /></a>
     <a href="#development"><img src="assets/readme/rust.svg" alt="Rust 1.97 or later" /></a>
     <a href="#mcp-server"><img src="assets/readme/mcp.svg" alt="MCP server" /></a>
     <a href="#license"><img src="assets/readme/license.svg" alt="MIT license" /></a>
   </p>
   <p>
     <a href="#overview">Overview</a> ·
+    <a href="#installation">Installation</a> ·
     <a href="#quick-start">Quick start</a> ·
     <a href="#features">Features</a> ·
     <a href="#integrations">Integrations</a> ·
@@ -31,43 +31,44 @@ currency and propose a report. Review the moves, inspect the source rows
 and decide what to keep. You can also organize, search, scan and analyze
 files offline without configuring an agent or a provider.
 
+## Installation
+
+[Download Rowbin from GitHub Releases](https://github.com/rowbinapp/rowbin/releases/latest)
+
+| Platform | Install | Portable |
+| --- | --- | --- |
+| **macOS 14+ · Apple Silicon** | Open the **DMG** and drag `Rowbin.app` to Applications. Use the **PKG** to also install the CLI at `/usr/local/bin/rowbin`. | Extract the **ZIP** and keep `rowbin` beside `Rowbin.app`. Examples are included. |
+| **Windows x64** | Run the **setup EXE** for your account or the **MSI** for all users. WebView2 is required. | Extract the **ZIP** and open `rowbin-desktop.exe`. Keep `rowbin.exe` and `pdf-runtime` beside it. |
+| **Linux x64** | On Debian-based systems with WebKitGTK 4.1, install the **DEB**. Run `rowbin` for the CLI. | Make the **AppImage** executable and launch it. Pass `--cli` to use the CLI. |
+
+<details>
+<summary>Verify your download and check signing information</summary>
+
+Compare the result with the matching entry in `SHA256SUMS` from the same release.
+
+| Platform | SHA-256 command |
+| --- | --- |
+| macOS | `shasum -a 256 filename` |
+| Windows (PowerShell) | `Get-FileHash filename -Algorithm SHA256` |
+| Linux | `sha256sum filename` |
+
+The Mac app is ad hoc signed. The DMG and PKG are unsigned. None are notarized.
+If macOS blocks the download, [build from source](#build-from-source).
+Windows builds are unsigned.
+
+</details>
+
 ## Quick start
 
-[Download the latest release](https://github.com/rowbinapp/rowbin/releases/latest).
-Choose a download for your system. This guide describes the 0.9.0 source
-tree. The Files home screen, new CLI commands and optional access to other
-file types require 0.9.0. See the [0.8.0 guide](https://github.com/rowbinapp/rowbin/blob/v0.8.0/README.md)
-if you're using that release.
-
-### macOS 14+ on Apple Silicon
-
-- Open the DMG and drag `Rowbin.app` to Applications.
-- Choose the PKG to install both `/Applications/Rowbin.app` and the CLI at `/usr/local/bin/rowbin`.
-- For the app, CLI and examples together, extract the portable ZIP. Keep `rowbin`
-  beside `Rowbin.app` and run the examples without the `release/` prefix.
-
-Compare the checksum of the file you download with `SHA256SUMS` using
-`shasum -a 256 filename`. The app is ad hoc signed. The DMG and PKG are
-unsigned. None are notarized. If macOS blocks the download, build from source.
-
-### Linux and Windows previews
-
-| System | Installer | Portable | CLI |
-| --- | --- | --- | --- |
-| Linux x64 | DEB for Debian-based distributions with WebKitGTK 4.1 | AppImage, mark executable first | `rowbin` or `./rowbin-0.8.0-linux-x64.appimage --cli` |
-| Windows x64 | Setup EXE for your account or MSI for all users | Extract the Windows ZIP and launch `rowbin-desktop.exe` | `rowbin.exe` beside the desktop executable |
-
-Windows builds are unsigned and require WebView2. Compare the download with
-`SHA256SUMS` using `Get-FileHash` on Windows or `sha256sum` on Linux.
-On both systems, use Ctrl in place of ⌘ in the examples. The CLI includes the
-MCP server and bundled PDF/OCR runtime. Use the system credential store for
-saved API keys. Linux requires a running Secret Service for this feature.
-The default profiles are `~/.local/share/rowbin` and `%LOCALAPPDATA%\Rowbin`.
+The CLI includes the MCP server and PDF/OCR runtime. On Windows and Linux,
+use Ctrl in place of ⌘ in the examples. For the portable Mac ZIP, run the
+examples from the extracted folder without the `release/` prefix.
 
 ### Build from source
 
-You'll need an **Apple Silicon Mac running macOS 14 or later**, Xcode Command
-Line Tools with Swift, CMake, Rust 1.97+ with Clippy and rustfmt, and Bun.
+For [Linux and Windows](#packaging-linux-and-windows), follow the platform build instructions.
+On macOS, you'll need an **Apple Silicon Mac running macOS 14 or later**,
+Xcode Command Line Tools with Swift, CMake, Rust 1.97+ with Clippy and rustfmt, and Bun.
 The first build downloads dependencies and verifies the checksums of the PDF
 and OCR components.
 
@@ -465,9 +466,12 @@ There is no account requirement, cloud storage or automatic upload. See
 [Architecture](ARCHITECTURE.md) for module boundaries, file operation rules,
 recovery and the internal workspace interfaces.
 
-The default macOS profile lives in `~/Library/Application Support/Rowbin`. For an
-isolated workspace, set `ROWBIN_HOME` to the same private directory (mode `0700`)
-in every participating process.
+The default profile lives in `~/Library/Application Support/Rowbin` on macOS,
+`%LOCALAPPDATA%\Rowbin` on Windows and `~/.local/share/rowbin` on Linux.
+For an isolated workspace, set `ROWBIN_HOME` to the same private directory
+in every participating process. Use mode `0700` on macOS and Linux.
+Saving API keys in the system credential store requires a running Secret
+Service on Linux.
 
 ## Development
 
@@ -567,7 +571,7 @@ the recovered workspace after restart.
 
 ### Contributing
 
-To report a problem, include the file type, macOS version, steps to reproduce
+To report a problem, include the file type, operating system and version, steps to reproduce
 and expected result. Use a small synthetic file and remove private paths or
 credentials. For code changes, add a regression test and run `bun run quality`
 and `bun run test`. For UI changes, also run `bun run test:e2e`.
