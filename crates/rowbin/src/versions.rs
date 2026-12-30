@@ -11,7 +11,7 @@ use std::path::Path;
 
 mod compare;
 
-pub const SCHEMA: i64 = 6;
+pub const SCHEMA: i64 = 7;
 const COUNT: i64 = 30;
 const BYTES: i64 = 2_000_000_000;
 

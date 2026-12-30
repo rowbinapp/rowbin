@@ -3,6 +3,7 @@ mod project_cli;
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand};
 use rowbin::{
+    files::Operation,
     mcp, service,
     store::{canonical, required},
 };
@@ -165,10 +166,30 @@ enum Cmd {
     New {
         path: PathBuf,
     },
-    /// List supported files.
+    /// List regular files and folders, including files without a built-in editor.
     List {
         #[arg(default_value = ".")]
         path: PathBuf,
+        /// Only show files with a built-in reader, plus folders.
+        #[arg(long)]
+        supported_only: bool,
+    },
+    /// Create one directory in an existing folder.
+    Mkdir {
+        path: PathBuf,
+    },
+    /// Move or rename a file with its working copy, links and history.
+    #[command(visible_alias = "rename")]
+    Move(FileTransfer),
+    /// Copy the working file without changing the original or its draft.
+    Duplicate(FileTransfer),
+    /// Send a file to the system Trash. Requires --confirm.
+    Trash {
+        path: PathBuf,
+        #[arg(long)]
+        revision: Option<String>,
+        #[arg(long,required=true,action=clap::ArgAction::SetTrue)]
+        confirm: bool,
     },
     /// Recognize PDF pages offline and cache the searchable text.
     Ocr {
@@ -295,6 +316,9 @@ enum Cmd {
     /// Read the revision, draft flag and disk conflict state of a file.
     Status {
         path: PathBuf,
+        /// Allow organization of an encrypted, damaged or oversized file without opening it.
+        #[arg(long)]
+        metadata_fallback: bool,
     },
     /// Discard a draft or detach a clean local version. Use the revision from status.
     Discard {
@@ -490,6 +514,20 @@ enum Mcp {
         arguments: String,
     },
 }
+#[derive(Args)]
+struct FileTransfer {
+    path: PathBuf,
+    /// An unused filename in an existing directory.
+    #[arg(long)]
+    to: PathBuf,
+    /// Refuse the operation if the file has changed since status.
+    #[arg(long)]
+    revision: Option<String>,
+}
+pub(crate) fn file_path(path: &Path) -> Result<PathBuf> {
+    ensure!(!path.is_symlink(), "Cannot follow symlinks");
+    absolute(path)
+}
 fn absolute(path: &Path) -> Result<PathBuf> {
     canonical(&std::path::absolute(path)?)
 }
@@ -519,6 +557,13 @@ fn sources(
         })
         .collect()
 }
+async fn file_revision(path: &Path, rev: &Option<String>) -> Result<Value> {
+    if let Some(key) = rev {
+        return Ok(json!(key));
+    }
+    Ok(call(json!({"op":Operation::Status.wire(),"path":path,"metadataFallback":true})).await?["revision"].clone())
+}
+
 async fn revision(path: &Path, rev: &Option<String>) -> Result<Value> {
     if let Some(key) = rev {
         return Ok(json!(key));
@@ -632,14 +677,25 @@ impl Cli {
                     json!({"op":"setSettings","name":"ocrLanguages","value":value})
                 }
             }
-            Cmd::Status { path } => json!({"op":"stat","path":absolute(path)?}),
+            Cmd::Status { path,metadata_fallback } => json!({"op":Operation::Status.wire(),"path":file_path(path)?,"metadataFallback":metadata_fallback}),
             Cmd::Drafts => json!({"op":"drafts"}),
             Cmd::Discard { path, revision } => {
                 json!({"op":"discard","path":absolute(path)?,"revision":revision})
             }
             Cmd::Watch { id } => return self.watch(&json!({"id":id})).await,
-            Cmd::New { path } => json!({"op":"create","path":absolute(path)?}),
-            Cmd::List { path } => json!({"op":"list","path":absolute(path)?}),
+            Cmd::New { path } => json!({"op":Operation::Create.wire(),"path":file_path(path)?}),
+            Cmd::List { path,supported_only } => json!({"op":Operation::List.wire(),"path":file_path(path)?,"supportedOnly":supported_only}),
+            Cmd::Mkdir{path}=>json!({"op":Operation::Mkdir.wire(),"path":file_path(path)?}),
+            Cmd::Move(file)|Cmd::Duplicate(file)=>{
+                let op=if matches!(self.command,Cmd::Move(_)){Operation::Move}else{Operation::Duplicate};
+                let path=file_path(&file.path)?;
+                json!({"op":op.wire(),"path":path,"to":file_path(&file.to)?,"revision":file_revision(&path,&file.revision).await?})
+            }
+            Cmd::Trash{path,revision:rev,confirm}=>{
+                ensure!(*confirm,"Trash requires --confirm");
+                let path=file_path(path)?;
+                json!({"op":Operation::Trash.wire(),"path":path,"revision":file_revision(&path,rev).await?})
+            }
             Cmd::Ocr {
                 path,
                 range,

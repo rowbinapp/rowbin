@@ -3,11 +3,13 @@
 mod agent;
 pub(crate) mod calculation;
 mod extraction;
+pub(crate) mod files;
 mod index;
 mod page;
 mod records;
 
 use crate::store::{Store, now, required, uid};
+use crate::workspace::{Authorization, Index, Session};
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -30,6 +32,10 @@ pub fn migrate(db: &Connection) -> Result<()> {
       paused INTEGER NOT NULL DEFAULT 0, scan INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL DEFAULT 'queued',
       progress INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0, scanned INTEGER NOT NULL DEFAULT 0,
       message TEXT, created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS project_references(
+      project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      document TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+      created INTEGER NOT NULL, PRIMARY KEY(project,document));
     CREATE TABLE IF NOT EXISTS project_files(
       id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
       path TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, identity TEXT NOT NULL, stamp TEXT NOT NULL,
@@ -477,9 +483,34 @@ pub fn check_access(store: &Store, p: &Value) -> Result<()> {
     Ok(())
 }
 
+struct ProjectIndex<'a> {
+    store: &'a Store,
+    scope: &'a Value,
+}
+impl Authorization for ProjectIndex<'_> {
+    fn authorize(&self, session: &Session) -> Result<()> {
+        self.store.authorize_request(self.scope, session)?;
+        if self.scope["projectGrant"].is_string() {
+            check_access(self.store, self.scope)?;
+        }
+        Ok(())
+    }
+}
+impl Index for ProjectIndex<'_> {
+    fn search(&self, session: &Session, query: &Value) -> Result<Value> {
+        self.authorize(session)?;
+        let mut scoped = self.scope.clone();
+        for key in ["query", "kind", "limit", "offset", "file"] {
+            scoped[key] = query[key].clone();
+        }
+        let result = index::search(self.store, &scoped)?;
+        self.authorize(session)?;
+        Ok(result)
+    }
+}
 pub fn dispatch(store: &Store, indexer: &Indexer, p: &Value) -> Result<Value> {
     let action = required(p, "action")?;
-    if !p["origin"].is_null() || !p["projectGrant"].is_null() {
+    if !p["origin"].is_null() || !p["projectGrant"].is_null() || !p["share"].is_null() {
         ensure!(
             p["projectGrant"].is_string()
                 && p["project"].is_string()
@@ -501,7 +532,7 @@ pub fn dispatch(store: &Store, indexer: &Indexer, p: &Value) -> Result<Value> {
     match action {
         "list" => return list(&*store.db()?),
         "create" => return create(store, p),
-        "search" => return index::search(store, p),
+        "search" => return ProjectIndex { store, scope: p }.search(&store.session(p)?, p),
         _ => {}
     }
     let proj = project(store, p)?;
@@ -535,6 +566,10 @@ pub fn dispatch(store: &Store, indexer: &Indexer, p: &Value) -> Result<Value> {
             Ok(json!({"removed":id}))
         }
         "configure"=>configure(store,p,indexer),
+        "references"=>files::references(store,&proj),
+        "addFile"=>files::add(store,&proj,p),
+        "unlinkFile"=>files::unlink(store,&proj,p),
+        "folder"=>files::folder(store,&proj,p),
         "passage"=>index::passage(store,&proj,p),
         "headers"=>index::headers(store,&proj,p),
         "tables"=>Ok(json!(crate::store::json_rows(&*store.db()?,

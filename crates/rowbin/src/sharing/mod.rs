@@ -74,6 +74,82 @@ pub(crate) fn grant(db: &Store, id: &str) -> Result<Value> {
     );
     Ok(g)
 }
+pub(crate) fn check_request(conn: &rusqlite::Connection, p: &Value) -> Result<()> {
+    let raw: String = conn
+        .query_row(
+            "SELECT body FROM shares WHERE id=?",
+            [required(p, "share")?],
+            |r| r.get(0),
+        )
+        .context("Share unavailable or revoked")?;
+    let g: Value = serde_json::from_str(&raw)?;
+    ensure!(p["shareVersion"] == g["version"], "Permission changed");
+    check_current(conn, &g)?;
+    if let Some(id) = p["pendingFile"].as_str() {
+        let path = required(p, "path")?;
+        crate::links::check_document(conn, Path::new(path), id)?;
+        let stamp = crate::store::FileStamp::read(&crate::store::open_regular(Path::new(path))?)?;
+        ensure!(
+            p["pendingStamp"] == stamp.revision(),
+            "Conflict: file changed during review"
+        );
+    }
+    Ok(())
+}
+
+// The same content can be recreated under an old name. A delayed permission
+// must match both the Rowbin document and the actual file that was reviewed.
+fn bind_review(store: &Store, p: &mut Value) -> Result<()> {
+    if !matches!(
+        p["op"].as_str(),
+        Some("edit" | "save" | "propose" | "apply" | "reject" | "version_pin")
+    ) {
+        return Ok(());
+    }
+    let path = Path::new(required(p, "path")?);
+    ensure!(
+        !crate::files::private(store, path),
+        "Rowbin profile files are private"
+    );
+    ensure!(
+        crate::formats::kind(path)? != "pdf",
+        "PDF files are read-only"
+    );
+    let snapshot = store.snapshot(path)?;
+    ensure!(snapshot.dataset.is_none(), crate::analytics::READ_ONLY);
+    if matches!(p["op"].as_str(), Some("edit" | "save" | "propose")) {
+        snapshot.check(required(p, "revision")?)?;
+        ensure!(!snapshot.conflict, "Conflict: source changed");
+    }
+    let db = store.db()?;
+    check_request(&db, p)?;
+    if matches!(p["op"].as_str(), Some("apply" | "reject")) {
+        ensure!(
+            files::owns(&db, required(p, "id")?, p)?,
+            "Proposal is outside this connection or stale"
+        );
+    }
+    let stamp = crate::store::FileStamp::read(&crate::store::open_regular(path)?)?;
+    let id = crate::links::document_id(&db, path)?;
+    p["pendingFile"] = json!(id);
+    p["pendingStamp"] = json!(stamp.revision());
+    Ok(())
+}
+
+// Called with the database locked, immediately before publishing a file.
+pub(crate) fn check_current(conn: &rusqlite::Connection, g: &Value) -> Result<()> {
+    let valid: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM shares WHERE id=? AND json_extract(body,'$.version')=?)",
+        params![required(g, "id")?, required(g, "version")?],
+        |r| r.get(0),
+    )?;
+    ensure!(
+        valid && g["folder"] == identity(Path::new(required(g, "root")?))?,
+        "Permission or folder changed"
+    );
+    Ok(())
+}
+
 fn save(db: &Store, p: &Value) -> Result<Value> {
     let root = Path::new(required(p, "root")?).canonicalize()?;
     let folder = identity(&root)?;
@@ -83,8 +159,12 @@ fn save(db: &Store, p: &Value) -> Result<Value> {
     ensure!(!guided || p["id"].is_null(), "Choose a new connection");
     let mut manual = !discovery::direct(client) || (guided && p["manual"] == true);
     let mut pinned = guided && std::env::var_os("ROWBIN_HOME").is_some();
+    let mut other_files = p["otherFiles"] == true;
     let id = if let Some(id) = p["id"].as_str() {
         let old = stored(db, id)?;
+        if p.get("otherFiles").is_none() {
+            other_files = old["otherFiles"] == true;
+        }
         manual = old["manual"] == true || !discovery::direct(client);
         pinned = old["pinnedProfile"] == true;
         ensure!(
@@ -129,7 +209,7 @@ fn save(db: &Store, p: &Value) -> Result<Value> {
     }
     let body = json!({
         "id":id, "version":uid(), "client":client, "name":format!("rowbin-{}",&id[..12]),
-        "root":root, "folder":folder, "policy":policy, "projects":projects,
+        "root":root, "folder":folder, "policy":policy, "projects":projects, "otherFiles":other_files,
         "selected":selected, "manual":manual, "pinnedProfile":pinned
     });
     let mut conn = db.db()?;
@@ -348,7 +428,7 @@ fn relative_paths(value: &mut Value, root: &Path) {
             }
         }
         Value::Object(obj) => {
-            for key in ["path", "trashed"] {
+            for key in ["path", "trashed", "from"] {
                 if let Some(path) = obj.get_mut(key)
                     && let Some(s) = path.as_str()
                     && let Ok(relative) = Path::new(s).strip_prefix(root)
@@ -366,13 +446,15 @@ fn relative_paths(value: &mut Value, root: &Path) {
     }
 }
 fn permissions(op: &str) -> &'static [&'static str] {
+    if let Some(spec) = crate::files::by_tool(op) {
+        return spec.permissions;
+    }
     match op {
         "job" | "cancel" | "providers" => &[],
         "versions" | "version_diff" => &["read", "history"],
         "version_restore" | "version_pin" => &["read", "history", "restore"],
         "dataset_calculation"
         | "chart_calculation"
-        | "list"
         | "inspect"
         | "query"
         | "ocr"
@@ -389,12 +471,8 @@ fn permissions(op: &str) -> &'static [&'static str] {
         "propose" | "proposals" => &["read", "propose"],
         "apply" | "reject" => &["read", "propose", "edit"],
         "edit" | "save" => &["read", "edit"],
-        "create" | "mkdir" => &["create"],
         "export" => &["read", "export"],
-        "duplicate" => &["read", "create", "export"],
         "replace_original" => &["read", "replace"],
-        "move" => &["read", "move"],
-        "trash" => &["read", "trash"],
         "ask" => &["read", "inference"],
         "enrich" => &["read", "inference", "propose"],
         "project" | "project_query" | "project_records" | "project_search" | "project_passage" => {
@@ -429,17 +507,13 @@ fn tools(g: &Value) -> Vec<rmcp::model::Tool> {
     let f = json!({"path":s,"revision":s});
     let changes = mcp::changes_schema();
     let mut tools = mcp::catalog();
+    tools.extend(crate::files::tools(false));
     tools.extend([
- tool("rowbin_create","Create a new blank document, or supply text for CSV, TSV, Markdown or plain text.",json!({"path":s,"text":s}),&["path"]),
- tool("rowbin_mkdir","Create one folder under an existing directory.",json!({"path":s}),&["path"]),
  tool("rowbin_edit","Apply changes to a recoverable local version. Use the current revision. The original stays unchanged.",json!({"path":s,"revision":s,"changes":changes}),&["path","revision","changes"]),
- tool("rowbin_save","Save the working copy as a local version.",f.clone(),&["path","revision"]),
+ tool("rowbin_save","Save the working copy as a local version.",f,&["path","revision"]),
  tool("rowbin_apply","Keep this connection's proposal as a new version.",json!({"id":s,"path":s,"revision":s}),&["id","path","revision"]),
  tool("rowbin_reject","Reject this connection's pending proposal.",json!({"id":s,"path":s,"revision":s}),&["id","path","revision"]),
  tool("rowbin_version_pin","Pin or unpin an existing version.",json!({"path":s,"version":s,"pinned":b}),&["path","version","pinned"]),
- tool("rowbin_duplicate","Save a copy to a new relative path in the same format.",json!({"path":s,"revision":s,"to":s}),&["path","revision","to"]),
- tool("rowbin_move","Move or rename a document with its history. Destination must be unused.",json!({"path":s,"revision":s,"to":s}),&["path","revision","to"]),
- tool("rowbin_trash","Send a supported file to the system Trash.",f,&["path","revision"]),
  tool("rowbin_command","Run a specifically shared named command.",json!({"name":s,"args":{"type":"array","items":s}}),&["name"]),
  tool("rowbin_tool","Call a specifically shared external MCP server.",json!({"server":s,"tool":s,"arguments":{"type":"object"}}),&["server","tool"]),
  ]);
@@ -670,14 +744,6 @@ async fn invoke(rt: &Runtime, g: &Value, name: &str, args: Value) -> Result<Valu
         {
             p["to"] = json!(files::scoped(root, to)?);
         }
-        if props.contains_key("path")
-            && !(op == "list" && matches!(p["path"].as_str(), None | Some("" | ".")))
-        {
-            files::scoped(root, required(&p, "path")?)?;
-        }
-        for extra in p["additionalFiles"].as_array().into_iter().flatten() {
-            files::scoped(root, required(extra, "path")?)?;
-        }
         p = mcp::file_request(root, op, p, props.contains_key("path"))?;
         if let Some(sources) = p["sources"].as_array_mut() {
             for s in sources {
@@ -702,6 +768,16 @@ async fn invoke(rt: &Runtime, g: &Value, name: &str, args: Value) -> Result<Valu
         return Ok(out);
     }
     if !automatic(g, op) {
+        // Validation may need a full snapshot or a large dataset fingerprint.
+        // Leave the async service free to handle other clients and cancellations.
+        let store = rt.store.clone();
+        let tool = op.to_owned();
+        p = tokio::task::spawn_blocking(move || -> Result<Value> {
+            crate::files::preflight(&store, &tool, &mut p)?;
+            bind_review(&store, &mut p)?;
+            Ok(p)
+        })
+        .await??;
         p["mode"] = json!("shareAction");
         p["arguments"] = args;
         p["name"] = json!(format!("{} · {}", required(g, "client")?, op));
@@ -746,7 +822,11 @@ fn execute(rt: &Runtime, p: &Value) -> Result<Value> {
     let g = grant(db, required(p, "share")?)?;
     ensure!(p["shareVersion"] == g["version"], "Permission changed");
     let op = required(p, "op")?;
-    if let Some(path) = p["path"].as_str() {
+    for path in p["path"].as_str().into_iter().chain(
+        p["to"]
+            .as_str()
+            .filter(|_| matches!(op, "duplicate" | "move")),
+    ) {
         let root = Path::new(required(&g, "root")?);
         if path != required(&g, "root")? {
             let rel = Path::new(path)

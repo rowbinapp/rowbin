@@ -252,6 +252,7 @@ pub async fn manage(db: &Store, op: &str, p: &Value) -> Result<Value> {
                 result["commands"] = db.setting("commands")?;
                 result["templates"] = crate::templates::all(db)?;
                 result["workspaceFeatures"] = db.setting("workspaceFeatures")?;
+                result["copyOnAdd"] = json!(db.setting("copyOnAdd")? == true);
                 result["ocrLanguages"] = json!(crate::pdf::packs::default_languages(db)?);
             }
             return Ok(result);
@@ -286,6 +287,14 @@ pub async fn manage(db: &Store, op: &str, p: &Value) -> Result<Value> {
         }
         "setSettings" => {
             let key = required(p, "name")?;
+            if key == "copyOnAdd" {
+                ensure!(
+                    p["value"].is_boolean(),
+                    "Choose whether to copy files on add"
+                );
+                db.set(key, &p["value"])?;
+                return Ok(p["value"].clone());
+            }
             if key == "workspaceFeatures" {
                 let value = &p["value"];
                 let switches = &value["tools"];
@@ -632,19 +641,53 @@ impl Provider {
         Ok(Self { profile, model })
     }
     pub async fn generate(&self, job: &Job, prompt: &str, stream: bool) -> Result<String> {
-        crate::sharing::recheck(job)?;
+        let session = job.db().session(&job.request)?;
+        crate::workspace::infer(
+            &BoundModel {
+                job,
+                provider: self,
+            },
+            &session,
+            prompt,
+            stream,
+        )
+        .await
+    }
+}
+
+struct BoundModel<'a> {
+    job: &'a Job,
+    provider: &'a Provider,
+}
+impl crate::workspace::Authorization for BoundModel<'_> {
+    fn authorize(&self, session: &crate::workspace::Session) -> Result<()> {
+        self.job
+            .db()
+            .authorize_request(&self.job.request, session)?;
+        crate::sharing::recheck(self.job)
+    }
+}
+impl crate::workspace::ModelService for BoundModel<'_> {
+    async fn generate(
+        &self,
+        _session: &crate::workspace::Session,
+        prompt: &str,
+        stream: bool,
+    ) -> Result<String> {
+        let job = self.job;
+        let provider = self.provider;
         let profile = get(job.db(), required(&job.request, "provider")?)?;
         ensure!(
             job.request["providerBinding"] == binding(&profile, &job.request),
             "Provider changed. Start a new request."
         );
         timeout(Duration::from_secs(210), async {
-            if self.profile["kind"] == "endpoint" {
-                http::generate(job, &self.profile, &self.model, prompt, stream).await
+            if provider.profile["kind"] == "endpoint" {
+                http::generate(job, &provider.profile, &provider.model, prompt, stream).await
             } else {
                 // Codex verifies its account on the same app-server session as the turn.
                 // Other CLI invocations start a fresh process for each turn or batch row.
-                if self.profile["id"] != "codex" {
+                if provider.profile["id"] != "codex" {
                     let status = check(&profile).await?;
                     ensure!(
                         job.request["identity"] == status["identity"]
@@ -653,7 +696,7 @@ impl Provider {
                     );
                     crate::sharing::recheck(job)?;
                 }
-                harness::generate(job, &self.profile, &self.model, prompt, stream).await
+                harness::generate(job, &provider.profile, &provider.model, prompt, stream).await
             }
         })
         .await

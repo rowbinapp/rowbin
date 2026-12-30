@@ -61,6 +61,24 @@ pub enum Project {
     },
     /// Show projects and review counts.
     List,
+    /// Add a file in place, or copy it into a project folder.
+    Add {
+        project: String,
+        path: PathBuf,
+        /// Make a private link regardless of the copy-on-add preference.
+        #[arg(long,conflicts_with_all=["copy_to","copy"])]
+        link: bool,
+        /// Copy into the project's only folder.
+        #[arg(long, conflicts_with = "copy_to")]
+        copy: bool,
+        /// Copy into this exact project folder. Existing files are never replaced.
+        #[arg(long)]
+        copy_to: Option<PathBuf>,
+    },
+    /// List local-only references outside the project's indexed folders.
+    Links { project: String },
+    /// Remove the local reference by file ID without deleting the file.
+    Unlink { project: String, file_id: String },
     /// Index one or more approved folders locally.
     Create {
         name: String,
@@ -289,6 +307,13 @@ impl Project {
                 if let Some(languages)=languages{p["languages"]=json!(languages)}
                 p
             }
+            Add{project,path,link,copy,copy_to}=>{
+                let copy=if *link{Some(false)}else if *copy{Some(true)}else{None};
+                json!({"action":"addFile","project":project,"path":file_path(path)?,"copy":copy,
+                    "copyTo":copy_to.as_deref().map(file_path).transpose()?})
+            }
+            Links{project}=>json!({"action":"references","project":project}),
+            Unlink{project,file_id}=>json!({"action":"unlinkFile","project":project,"fileId":file_id}),
             Show{project}=>json!({"action":"get","project":project}),
             Configure{project,version,name,root,exclude,clear_exclusions,languages}=>{
                 let mut p=json!({"action":"configure","project":project,"version":version,"name":name});

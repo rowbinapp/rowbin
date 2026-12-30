@@ -22,7 +22,10 @@ pub fn migrate(db: &Connection) -> Result<()> {
 }
 
 pub fn document(store: &Store, path: &Path) -> Result<String> {
-    let db = store.db()?;
+    document_id(&*store.db()?, path)
+}
+
+pub(crate) fn document_id(db: &Connection, path: &Path) -> Result<String> {
     let path = path.to_string_lossy();
     db.execute(
         "INSERT OR IGNORE INTO documents(id,path) VALUES(?,?)",
@@ -34,6 +37,21 @@ pub fn document(store: &Store, path: &Path) -> Result<String> {
         })?,
     )
 }
+/// A revision identifies content. An ID also distinguishes two documents
+/// with identical bytes occupying the same name at different times.
+pub(crate) fn check_document(db: &Connection, path: &Path, id: &str) -> Result<()> {
+    let valid: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM documents WHERE id=? AND path=?)",
+        params![id, path.to_str()],
+        |r| r.get(0),
+    )?;
+    ensure!(
+        valid,
+        "Conflict: file moved or replaced. Check its current location."
+    );
+    Ok(())
+}
+
 pub fn path(store: &Store, id: &str) -> Result<PathBuf> {
     let name: String = store
         .db()?

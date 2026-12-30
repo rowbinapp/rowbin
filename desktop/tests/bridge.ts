@@ -1,10 +1,10 @@
 import { createConnection } from "node:net";
 import { join } from "node:path";
 
-export async function rpc(home: string, body: Record<string, unknown>) {
+export async function rpc(home: string, body: Record<string, unknown>, protocol = 9) {
   const response = await new Promise<string>((resolve, reject) => {
-    const sock = createConnection(join(home, "workspace-v8.sock"));
-    const buf = Buffer.from(JSON.stringify({ v: 8, body }));
+    const sock = createConnection(join(home, `workspace-v${protocol}.sock`));
+    const buf = Buffer.from(JSON.stringify({ v: protocol, body }));
     const header = Buffer.alloc(4);
     header.writeUInt32BE(buf.length);
     let data = Buffer.alloc(0);

@@ -2,6 +2,7 @@ use crate::analytics::{self, Dataset};
 use crate::{
     formats::{self, Change},
     versions,
+    workspace::{self, Changes},
 };
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -78,6 +79,32 @@ pub(crate) struct FileStamp {
     changed: (i64, i64),
 }
 impl FileStamp {
+    pub(crate) fn revision(&self) -> String {
+        // A portable encoding independent of Rust's Debug representation.
+        hash(
+            format!(
+                "rowbin:stamp:1:{}:{}:{}:{}:{}:{}:{}",
+                self.device,
+                self.inode,
+                self.length,
+                self.modified.0,
+                self.modified.1,
+                self.changed.0,
+                self.changed.1
+            )
+            .as_bytes(),
+        )
+    }
+    // Rename changes ctime. Keep a separate fingerprint for move recovery.
+    pub(crate) fn fingerprint(&self) -> String {
+        hash(
+            format!(
+                "{}:{}:{}:{:?}",
+                self.device, self.inode, self.length, self.modified
+            )
+            .as_bytes(),
+        )
+    }
     #[cfg(windows)]
     pub(crate) fn read(file: &fs::File) -> Result<Self> {
         let info = crate::windows::identity(file)?;
@@ -136,7 +163,7 @@ fn read(path: &Path) -> Result<Vec<u8>> {
     );
     Ok(data)
 }
-fn on_disk(path: &Path) -> Result<Option<Vec<u8>>> {
+pub(crate) fn on_disk(path: &Path) -> Result<Option<Vec<u8>>> {
     if !path.try_exists()? {
         ensure!(
             !path.is_symlink(),
@@ -193,7 +220,7 @@ pub struct Snapshot {
     pub local: Option<String>,
 }
 impl Snapshot {
-    fn load(db: &Connection, path: &Path) -> Result<Self> {
+    pub(crate) fn load(db: &Connection, path: &Path) -> Result<Self> {
         let kind = formats::kind(path)?;
         ensure!(kind != "pdf", "PDF files are read-only");
         let draft: Option<(String, Vec<u8>)> = db
@@ -288,7 +315,7 @@ impl Snapshot {
             .extend(data.as_object().unwrap().clone());
         Ok(obj)
     }
-    fn opened(&self) -> Result<Value> {
+    pub(crate) fn opened(&self) -> Result<Value> {
         if self.dataset.is_some() {
             let mut obj = self.metadata();
             obj["data"] = json!("");
@@ -305,7 +332,7 @@ impl Snapshot {
         obj["data"] = Value::String(STANDARD.encode(&self.bytes));
         Ok(obj)
     }
-    fn check(&self, revision: &str) -> Result<()> {
+    pub(crate) fn check(&self, revision: &str) -> Result<()> {
         ensure!(
             self.rev == revision,
             "Conflict: the working copy changed. Reopen it to see the latest version."
@@ -340,7 +367,7 @@ impl Snapshot {
         }
         Ok(json!({"revision":rev,"dirty":dirty,"base":base,"conflict":conflict}))
     }
-    fn keep(
+    pub(crate) fn keep(
         &self,
         db: &Connection,
         bytes: &[u8],
@@ -370,6 +397,7 @@ impl Snapshot {
         }
         let id = versions::record(db, &self.path, bytes, origin, description)?;
         versions::activate(db, &self.path, &id, &self.base)?;
+        workspace::record(db, &self.path, &hash(bytes), "version")?;
         recent(db, &self.path)?;
         Ok(id)
     }
@@ -384,6 +412,7 @@ impl Snapshot {
                 let tx = db.transaction()?;
                 let id = versions::record(&tx, dest, &self.bytes, "manual", "Saved locally")?;
                 versions::activate(&tx, dest, &id, &self.base)?;
+                workspace::record(&tx, dest, &self.rev, "version")?;
                 recent(&tx, dest)?;
                 tx.commit()?;
                 return Ok(());
@@ -423,6 +452,7 @@ impl Snapshot {
         )?;
         recent(&tx, dest)?;
         versions::prune(&tx, dest)?;
+        workspace::record(&tx, dest, &self.rev, "save")?;
         persist(dest, expected, &self.bytes)?;
         tx.commit()?;
         Ok(())
@@ -436,7 +466,7 @@ pub(crate) fn has_working_copy(db: &Connection, path: &Path) -> Result<bool> {
 
 /// Commit a recoverable original before any filesystem replacement. Filesystem
 /// renames and SQLite transactions cannot be committed as one atomic operation.
-fn backup(db: &mut Connection, dest: &Path, expected: &str) -> Result<()> {
+pub(crate) fn backup(db: &mut Connection, dest: &Path, expected: &str) -> Result<()> {
     if expected.is_empty() {
         return Ok(());
     }
@@ -458,8 +488,9 @@ fn backup(db: &mut Connection, dest: &Path, expected: &str) -> Result<()> {
 pub struct Store {
     db: Arc<Mutex<Connection>>,
     home: Arc<PathBuf>,
+    pub(crate) workspace_id: Arc<str>,
 }
-fn recent(db: &Connection, path: &Path) -> Result<()> {
+pub(crate) fn recent(db: &Connection, path: &Path) -> Result<()> {
     let path = path.to_string_lossy();
     db.execute(
         "INSERT OR REPLACE INTO recent(path,updated) VALUES(?,?)",
@@ -494,8 +525,8 @@ impl Store {
         CREATE TABLE IF NOT EXISTS checkpoints(job TEXT NOT NULL,row_no INTEGER NOT NULL,output TEXT NOT NULL, PRIMARY KEY(job,row_no));
         UPDATE jobs SET status='interrupted' WHERE status IN ('running','waiting');
         ")?;
-        // Only a brand new profile gets the Home setup. A missing preference on an
-        // existing profile keeps the full workspace, even if its recent list is empty.
+        // Offer the optional setup guide only to new profiles. Existing
+        // profiles with no preference keep the full workspace.
         if schema == 0 {
             db.execute(
                 "INSERT OR IGNORE INTO settings(name,value) VALUES('workspaceFeatures',?)",
@@ -522,10 +553,16 @@ impl Store {
         if !has_job {
             db.execute_batch("ALTER TABLE share_log ADD COLUMN job TEXT")?;
         }
+        crate::workspace::migrate(&db)?;
+        crate::files::migrate(&db)?;
+        crate::files::recover(&db)?;
+        let workspace_id: String =
+            db.query_row("SELECT id FROM workspace_identity", [], |r| r.get(0))?;
         db.execute_batch("COMMIT;")?;
         Ok(Self {
             db: Arc::new(Mutex::new(db)),
-            home: Arc::new(home.to_path_buf()),
+            home: Arc::new(home.canonicalize()?),
+            workspace_id: workspace_id.into(),
         })
     }
     pub fn home(&self) -> &Path {
@@ -626,191 +663,10 @@ impl Store {
     pub(crate) fn source(&self, input: &Value) -> Result<Snapshot> {
         self.snapshot(&request_path(input)?)
     }
-    /// Show the local user the direction and content of an MCP-initiated
-    /// restore or publication before granting permission to write anything.
-    pub(crate) fn version_review(&self, p: &Value) -> Result<Value> {
-        let path = request_path(p)?;
-        let restore = p["mode"] == "version_restore";
-        let pair = {
-            let db = self.db()?;
-            let s = Snapshot::load(&db, &path)?;
-            s.check(required(p, "revision")?)?;
-            ensure!(
-                p["localVersion"] == json!(s.local),
-                "Conflict: local version changed during review"
-            );
-            if restore {
-                (
-                    s.bytes,
-                    versions::bytes(&db, &path, required(p, "version")?)?,
-                )
-            } else {
-                ensure!(
-                    s.local.is_some() && !s.conflict,
-                    "Conflict: check the original before replacing it"
-                );
-                let disk = on_disk(&path)?.context("Original file is missing")?;
-                ensure!(hash(&disk) == s.base, "Conflict: original changed");
-                (disk, s.bytes)
-            }
-        };
-        let changes = versions::compare(&path, pair, &json!({"limit":12}))?;
-        Ok(
-            json!({"kind":"Version request","mode":p["mode"],"path":path,"origin":p["origin"],
-            "revision":p["revision"],"version":p["version"],"preview":changes}),
-        )
-    }
-    pub fn propose(
-        &self,
-        path: &Path,
-        revision: &str,
-        edits: &Value,
-        job: Option<&str>,
-    ) -> Result<Value> {
-        self.propose_run(path, revision, edits, job, None)
-    }
-    pub fn propose_run(
-        &self,
-        path: &Path,
-        revision: &str,
-        edits: &Value,
-        job: Option<&str>,
-        output: Option<crate::builtin::Output<'_>>,
-    ) -> Result<Value> {
-        ensure!(
-            formats::kind(path)? != "pdf",
-            "PDF files are read-only. Export text to edit a copy."
-        );
-        let s = self.snapshot(path)?;
-        ensure!(s.dataset.is_none(), analytics::READ_ONLY);
-        s.check(revision)?;
-        ensure!(
-            !s.conflict,
-            "Resolve the disk conflict before proposing changes"
-        );
-        let ops: Vec<Change> = serde_json::from_value(edits.clone())?;
-        let (bytes, preview) = formats::apply(s.kind, &s.bytes, &ops)?;
-        ensure!(bytes != s.bytes, "No changes proposed");
-        let id = uid();
-        let mut connection = self.db()?;
-        let db = connection.transaction()?;
-        let latest = Snapshot::load(&db, &s.path)?;
-        latest.check(revision)?;
-        ensure!(!latest.conflict, "Conflict: source changed during review");
-        db.execute("INSERT INTO proposals(id,path,rev,edits,preview,status,created,job) VALUES(?,?,?,?,?,'pending',?,?)",
-            params![id,s.path.to_string_lossy(),s.rev,edits.to_string(),serde_json::to_string(&preview)?,now(),job])?;
-        if let Some(output) = output {
-            db.execute(
-                "INSERT INTO enrichment_runs(run,proposal,binding,fields,output) VALUES(?,?,?,?,?)",
-                params![
-                    output.run,
-                    id,
-                    output.binding,
-                    json!(output.fields).to_string(),
-                    json!(output.rows).to_string()
-                ],
-            )?;
-        }
-        db.commit()?;
-        Ok(
-            json!({"id":id,"revision":s.rev,"path":s.path,"preview":preview,"status":"pending","job":job}),
-        )
-    }
-    pub fn proposals(&self, root: Option<&Path>, id: Option<&str>) -> Result<Value> {
-        let db = self.db()?;
-        let mut q=db.prepare("SELECT id,path,rev,preview,status,job FROM proposals WHERE (?1 IS NULL AND status='pending') OR id=?1 ORDER BY created DESC")?;
-        let mut rows = q.query([id])?;
-        let mut results = vec![];
-        while let Some(row) = rows.next()? {
-            let path: String = row.get(1)?;
-            if root.is_some_and(|root| !Path::new(&path).starts_with(root)) {
-                continue;
-            }
-            let preview: Value = serde_json::from_str(&row.get::<_, String>(3)?)?;
-            results.push(json!({"id":row.get::<_,String>(0)?,"path":path,"revision":row.get::<_,String>(2)?,"preview":preview,"status":row.get::<_,String>(4)?,"job":row.get::<_,Option<String>>(5)?}));
-            if results.len() >= 100 {
-                break;
-            }
-        }
-        Ok(Value::Array(results))
-    }
-    pub fn decide(&self, id: &str, approve: bool, save: bool) -> Result<Value> {
-        self.review(id, approve, save, None)
-    }
-    fn review(&self, id: &str, approve: bool, save: bool, to: Option<&str>) -> Result<Value> {
-        let mut db = self.db()?;
-        let (path, rev, edits): (String, String, String) = db
-            .query_row(
-                "SELECT path,rev,edits FROM proposals WHERE id=? AND status='pending'",
-                [id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .optional()?
-            .context("Proposal already handled or missing")?;
-        if !approve {
-            db.execute("UPDATE proposals SET status='rejected' WHERE id=?", [id])?;
-            return Ok(json!({"id":id,"status":"rejected","path":path,"saved":false}));
-        }
-        ensure!(
-            !(save && to.is_some()),
-            "Choose either a copy or replacement"
-        );
-        let path = Path::new(&path);
-        ensure!(canonical(path)? == path, "File location changed");
-        let s = Snapshot::load(&db, path)?;
-        s.check(&rev)?;
-        ensure!(!s.conflict, "Conflict: file changed since the proposal");
-        let edits: Vec<Change> = serde_json::from_str(&edits)?;
-        let (bytes, _) = formats::apply(s.kind, &s.bytes, &edits)?;
-        let target = to.map(|p| canonical(Path::new(p))).transpose()?;
-        if let Some(dest) = &target {
-            ensure!(
-                dest != path && formats::kind(dest)? == s.kind,
-                "Choose a different file of the same type"
-            );
-            ensure!(
-                !has_working_copy(&db, dest)?,
-                "Destination has unsaved changes or an active local version"
-            );
-        } else if save {
-            formats::guard(s.kind, &s.bytes, &bytes)?;
-            backup(&mut db, path, &s.base)?;
-        }
-        let tx = db.transaction()?;
-        let version = if let Some(dest) = &target {
-            let id = versions::record(&tx, dest, &bytes, "agent", "Accepted into a new file")?;
-            versions::prune(&tx, dest)?;
-            recent(&tx, dest)?;
-            id
-        } else {
-            s.keep(
-                &tx,
-                &bytes,
-                "agent",
-                &format!(
-                    "Accepted {} proposed {}",
-                    edits.len(),
-                    if edits.len() == 1 {
-                        "change"
-                    } else {
-                        "changes"
-                    }
-                ),
-            )?
-        };
-        tx.execute("UPDATE proposals SET status='applied' WHERE id=?", [id])?;
-        if save {
-            versions::release(&tx, path)?;
-            persist(path, &s.base, &bytes)?;
-        } else if let Some(dest) = &target {
-            persist(dest, "", &bytes)?;
-        }
-        tx.commit()?;
-        Ok(
-            json!({"id":id,"status":"applied","path":target.as_deref().unwrap_or(path),"saved":save||target.is_some(),"version":version}),
-        )
-    }
     pub fn files(&self, op: &str, p: &Value) -> Result<Value> {
+        if let Some(spec) = crate::files::by_wire(op) {
+            return crate::files::execute(self, spec, p);
+        }
         match op {
             "drafts" => {
                 let db = self.db()?;
@@ -830,6 +686,8 @@ impl Store {
                 return Ok(json!(rows));
             }
             "inbox" => {
+                let session = self.session(p)?;
+                let (file_cursor, updates) = self.since(&session, p["afterFile"].as_i64())?;
                 let db = self.db()?;
                 let mut stmt = db.prepare(
                     "SELECT id FROM proposals WHERE status='pending' ORDER BY created DESC LIMIT 100",
@@ -853,7 +711,7 @@ impl Store {
                     })?;
                 let moves = json_rows(
                     &db,
-                    "SELECT json_object('from',src,'to',dest,'revision',revision) FROM file_moves WHERE seq>? ORDER BY seq",
+                    "SELECT json_object('from',src,'to',dest,'revision',revision,'fileId',document) FROM file_moves WHERE seq>? ORDER BY seq",
                     [p["afterMove"].as_i64().unwrap_or(latest)],
                 )?;
                 return Ok(json!({
@@ -862,6 +720,9 @@ impl Store {
                     "hasSavedCharts": has_saved_charts,
                     "waiting": waiting,
                     "running": running,
+                    "workspaceId":session.workspace,
+                    "fileCursor":file_cursor,
+                    "changes":updates,
                     "moveCursor": latest,
                     "moves": moves,
                 }));
@@ -875,6 +736,7 @@ impl Store {
                     op == "apply",
                     p["save"] == true,
                     p["to"].as_str(),
+                    p,
                 );
             }
             "blank" => {
@@ -883,17 +745,23 @@ impl Store {
             }
             _ => (),
         }
-        let path = request_path(p)?;
-        if op == "list" {
-            return list(&path);
-        }
+        let path = if op == "open" && p["fileId"].is_string() {
+            ensure!(
+                p["root"].is_null() && p["origin"].is_null() && p["share"].is_null(),
+                "Restore by ID is local only"
+            );
+            let path = crate::links::path(self, required(p, "fileId")?)?;
+            ensure!(canonical(&path)? == path, "File location changed");
+            path
+        } else {
+            request_path(p)?
+        };
         let ext = formats::kind(&path)?;
         if matches!(ext, "csv" | "parquet")
-            && !matches!(op, "open" | "inspect" | "create")
+            && !matches!(op, "open" | "inspect")
             && let Some(dataset) = self.dataset(&path, ext, &CancellationToken::new())?
         {
             return match op {
-                "stat" => Ok(self.snapshot(&path)?.metadata()),
                 "reload" => self.snapshot(&path)?.opened(),
                 "diskRevision" => Ok(json!(dataset.revision())),
                 _ => bail!(analytics::READ_ONLY),
@@ -901,7 +769,6 @@ impl Store {
         }
         if ext == "pdf" {
             match op {
-                "stat" => return Ok(self.snapshot(&path)?.metadata()),
                 "reload" => return self.snapshot(&path)?.opened(),
                 "diskRevision" => return Ok(json!(self.snapshot(&path)?.rev)),
                 "open" | "inspect" => (),
@@ -936,12 +803,22 @@ impl Store {
         if op == "versionPin" {
             let mut db = self.db()?;
             let tx = db.transaction()?;
+            if p["share"].is_string() {
+                crate::sharing::check_request(&tx, p)?;
+            }
             let pinned = versions::pin(&tx, &path, p)?;
             tx.commit()?;
             return Ok(pinned);
         }
         if op == "propose" {
-            return self.propose(&path, required(p, "revision")?, &p["changes"], None);
+            return self.propose_run(
+                &path,
+                required(p, "revision")?,
+                &p["changes"],
+                None,
+                None,
+                p,
+            );
         }
         if op == "inspect" {
             return self.snapshot(&path)?.inspect(p);
@@ -952,37 +829,22 @@ impl Store {
                 s.dataset.is_none() || p["root"].is_null(),
                 "Use inspect or query for read-only datasets"
             );
-            let value = s.opened()?;
+            let mut value = s.opened()?;
             let db = self.db()?;
+            if p["root"].is_null() {
+                let id = crate::links::document_id(&db, &path)?;
+                ensure!(
+                    p["fileId"].is_null() || p["fileId"] == id,
+                    "File moved during open. Try again."
+                );
+                value["fileId"] = json!(id);
+            }
             recent(&db, &path)?;
             return Ok(value);
         }
         let mut db = self.db()?;
-        if op == "create" {
-            let expected = p["expected"].as_str().unwrap_or("");
-            ensure!(
-                !has_working_copy(&db, &path)?,
-                "Unsaved changes or a local version exist at that path"
-            );
-            let bytes = if let Some(data) = p["data"].as_str() {
-                STANDARD.decode(data)?
-            } else if path
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("tsv"))
-            {
-                b"Column 1\tColumn 2\tColumn 3\n\t\t\n".to_vec()
-            } else {
-                formats::blank(ext)?
-            };
-            formats::validate(ext, &bytes)?;
-            backup(&mut db, &path, expected)?;
-            let tx = db.transaction()?;
-            versions::record(&tx, &path, &bytes, "manual", "Created document")?;
-            versions::prune(&tx, &path)?;
-            recent(&tx, &path)?;
-            persist(&path, expected, &bytes)?;
-            tx.commit()?;
-            return Snapshot::load(&db, &path)?.opened();
+        if let Some(id) = p["fileId"].as_str() {
+            crate::links::check_document(&db, &path, id)?;
         }
         if op == "diskRevision" {
             return Ok(json!(disk_revision(&path)?));
@@ -1025,9 +887,6 @@ impl Store {
             return Ok(file);
         }
         let s = Snapshot::load(&db, &path)?;
-        if op == "stat" {
-            return Ok(s.metadata());
-        }
         s.check(required(p, "revision")?)?;
         if p.get("localVersion").is_some() {
             ensure!(
@@ -1067,7 +926,9 @@ impl Store {
                     "Use Replace Original for the current path"
                 );
                 s.save(&mut db, &dest, expected, p["replaceOriginal"] == true)?;
-                Ok(Snapshot::load(&db, &dest)?.metadata())
+                let mut meta = Snapshot::load(&db, &dest)?.metadata();
+                meta["fileId"] = json!(crate::links::document_id(&db, &dest)?);
+                Ok(meta)
             }
             "edit" => {
                 let edits: Vec<Change> = serde_json::from_value(p["changes"].clone())?;
@@ -1079,161 +940,27 @@ impl Store {
         }
     }
 }
-pub fn list(path: &Path) -> Result<Value> {
-    let mut files = vec![];
-    for file in fs::read_dir(path)?.flatten() {
-        let name = file.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') || name.starts_with("~$") {
-            continue;
-        }
-        let ft = file.file_type()?;
-        if ft.is_dir() || (ft.is_file() && formats::kind(&file.path()).is_ok()) {
-            files.push(json!({"name":name,"path":file.path(),"folder":ft.is_dir()}));
-        }
-    }
-    files.sort_by_cached_key(|e| {
-        (
-            e["folder"] != true,
-            e["name"].as_str().unwrap().to_lowercase(),
-        )
-    });
-    Ok(json!(files))
-}
-
 impl Store {
     /// MCP saves are always local. Publishing a version uses replace_original.
     pub(crate) fn shared_file(&self, op: &str, p: &Value) -> Result<Value> {
-        let path = request_path(p)?;
-        ensure!(
-            self.dataset(&path, formats::kind(&path)?, &CancellationToken::new())?
-                .is_none(),
-            analytics::READ_ONLY
-        );
-        let mut db = self.db()?;
-        let s = Snapshot::load(&db, &path)?;
-        s.check(required(p, "revision")?)?;
-        ensure!(!s.conflict, "Resolve the file conflict in Rowbin first");
-        let root = Path::new(required(p, "root")?);
-        let src = path.to_string_lossy();
-        if matches!(op, "edit" | "save") {
-            ensure!(s.kind != "pdf", "PDF content is read-only");
-            let bytes = if op == "edit" {
-                let changes: Vec<Change> = serde_json::from_value(p["changes"].clone())?;
-                ensure!(
-                    (1..=10000).contains(&changes.len()),
-                    "Provide 1 to 10000 edits"
-                );
-                formats::apply(s.kind, &s.bytes, &changes)?.0
-            } else {
-                s.bytes.clone()
-            };
-            let tx = db.transaction()?;
-            s.keep(&tx, &bytes, "mcp", "Saved by an MCP client")?;
-            tx.commit()?;
-            return Ok(Snapshot::load(&db, &path)?.metadata());
-        }
-        if op == "trash" {
-            ensure!(
-                !s.dirty && s.local.is_none(),
-                "Publish or discard the working copy before moving to Trash"
-            );
-            let tx = db.transaction()?;
-            if s.kind != "pdf" {
-                versions::record(&tx, &path, &s.bytes, "mcp", "Before moving to Trash")?;
-                versions::prune(&tx, &path)?;
-            }
-            tx.execute("DELETE FROM documents WHERE path=?", [&src])?;
-            tx.execute("DELETE FROM recent WHERE path=?", [&src])?;
-            tx.execute(
-                "UPDATE proposals SET status='rejected' WHERE path=? AND status='pending'",
-                [&src],
-            )?;
-            ensure!(disk_revision(&path)? == s.base, "File changed");
-            #[cfg(not(target_os = "macos"))]
-            {
-                trash::delete(&path)?;
-                ensure!(!path.try_exists()?, "Could not move file to Trash");
-            }
-            #[cfg(target_os = "macos")]
-            {
-                let result = std::process::Command::new("/usr/bin/trash")
-                    .arg(&path)
-                    .output()
-                    .context("macOS Trash is unavailable")?;
-                ensure!(
-                    result.status.success() && !path.try_exists()?,
-                    "Could not move file to Trash"
-                );
-            }
-            tx.commit()?;
-            return Ok(json!({"trashed":path}));
-        }
-        let dest = Path::new(required(p, "to")?);
-        ensure!(
-            dest.starts_with(root)
-                && canonical(dest)? == dest
-                && !dest.try_exists()?
-                && !dest.is_symlink()
-                && formats::kind(dest)? == s.kind,
-            "Choose an unused destination in this folder with the same format"
-        );
-        ensure!(
-            !has_working_copy(&db, dest)?,
-            "A local working copy exists at that destination"
-        );
-        if op == "duplicate" {
-            if s.kind == "pdf" {
-                let bytes = read(&path)?;
-                ensure!(hash(&bytes) == s.rev, "PDF changed");
-                persist(dest, "", &bytes)?;
-            } else {
-                s.save(&mut db, dest, "", false)?;
-            }
-            return Ok(Snapshot::load(&db, dest)?.metadata());
-        }
-        ensure!(op == "move", "Unsupported action");
-        let tx = db.transaction()?;
-        let to = dest.to_string_lossy();
-        ensure!(
-            !tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM versions WHERE path=?)",
-                [&to],
-                |r| r.get::<_, bool>(0)
-            )?,
-            "Destination has existing version history"
-        );
-        tx.execute(
-            "INSERT INTO file_moves(src,dest,revision) VALUES(?,?,?)",
-            params![src, to, s.rev],
-        )?;
-        tx.execute("DELETE FROM recent WHERE path=?", [&to])?;
-        tx.execute("DELETE FROM documents WHERE path=?", [&to])?;
-        for table in [
-            "drafts",
-            "local_heads",
-            "versions",
-            "proposals",
-            "recent",
-            "documents",
-        ] {
-            tx.execute(
-                &format!("UPDATE {table} SET path=? WHERE path=?"),
-                params![to, src],
-            )?;
-        }
-        ensure!(disk_revision(&path)? == s.base, "Original changed");
-        // Create without overwriting a concurrent file, then unlink the old name.
-        fs::hard_link(&path, dest).context("Move must stay on the same volume")?;
-        if let Err(e) = fs::remove_file(&path) {
-            let _ = fs::remove_file(dest);
-            return Err(e.into());
-        }
-        if let Err(e) = tx.commit() {
-            if fs::hard_link(dest, &path).is_ok() {
-                let _ = fs::remove_file(dest);
-            }
-            return Err(e.into());
-        }
-        Ok(json!({"from":path,"path":dest,"revision":s.rev}))
+        ensure!(matches!(op, "edit" | "save"), "Unsupported action");
+        let session = self.session(p)?;
+        let storage = workspace::LocalFile {
+            store: self,
+            request: p,
+        };
+        let file = storage.key(&session)?;
+        let edits: Option<Vec<Change>> = if op == "edit" {
+            Some(serde_json::from_value(p["changes"].clone())?)
+        } else {
+            None
+        };
+        workspace::edit(
+            &storage,
+            &session,
+            &file,
+            required(p, "revision")?,
+            edits.as_deref(),
+        )
     }
 }
