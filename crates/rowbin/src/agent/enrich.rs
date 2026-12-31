@@ -267,6 +267,7 @@ Return JSON in this format: {{"values":{{"field":"value"}},"sources":["Row {row_
         &json!(changes),
         Some(&job.id),
         Some(output),
+        &job.request,
     )?;
     job.event(json!({"type":"proposal","proposal":proposal}))?;
     let mut result = builtin::enrichment_result(proposal["id"].as_str().unwrap(), &fields, results);

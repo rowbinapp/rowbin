@@ -1,6 +1,7 @@
 import { Folder, FolderPlus, Pause, Play, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { asError, basename, chooseFolder, clientName, rpc } from "../bridge";
+import { projectScope } from "../files/model";
 import { OcrLanguagePicker } from "../OcrLanguages";
 import { IconButton, Modal } from "../ui";
 import { type Project, type ProjectSpace, projectCall } from "./model";
@@ -111,6 +112,7 @@ export function Configure({
       }
     const page = invoice ? "register" : hub.landingPage;
     await hub.navigate(next.id, project ? hub.page : page, project ? hub.view : "all");
+    if (!project && hub.active?.id === next.id) hub.wb.fileTools.suggest(projectScope(next));
     if (notices.length) hub.wb.say(notices.join(" "));
   }
   async function remove() {

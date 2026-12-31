@@ -1,13 +1,14 @@
 import {
   ArrowUp,
-  ArrowUpRight,
   ChevronDown,
   Clock3,
+  Ellipsis,
   FilePlus2,
   Folder,
   FolderOpen,
-  HardDrive,
+  FolderPlus,
   History,
+  Inbox,
   Library,
   Plug,
   Plus,
@@ -17,7 +18,10 @@ import {
   X,
 } from "lucide-react";
 import { useState } from "react";
-import { basename, type FileItem, kindOf } from "./bridge";
+import { AgentSetup } from "./AgentSetup";
+import { basename, type FileItem } from "./bridge";
+import { Welcome } from "./Connections";
+import { FileRow, ItemIcon } from "./files/Manage";
 import { parentFolder, shortcut } from "./platform";
 import { ProjectHome, ProjectNavigation } from "./projects/Navigation";
 import { FileIcon, IconButton, kinds, names } from "./ui";
@@ -35,22 +39,36 @@ export function SideBar({ wb }: { wb: Workbench }) {
     const active = wb.active?.path === path;
     const tab = wb.tabs.find((t) => t.path === path);
     return (
-      <button
-        key={path}
-        type="button"
-        className={`explorer-line ${active ? "selected" : ""}`}
-        aria-current={active ? "page" : undefined}
-        title={path}
-        onClick={() => (folder ? wb.run(() => wb.folder(path)) : wb.open([path]))}
-      >
-        {folder ? <Folder size={16} /> : <FileIcon kind={kindOf(path)} />}
-        <span className="ellipsis">{name}</span>
-        {(tab?.dirty ?? item.dirty) ? (
-          <span className="dirty" title="Unsaved draft" />
-        ) : (tab ? tab.meta.localVersion : item.localVersion) ? (
-          <History className="local-history" size={13} aria-label="Local version" />
-        ) : null}
-      </button>
+      <div key={path} className="sidebar-file">
+        <button
+          type="button"
+          className={`explorer-line ${active ? "selected" : ""}`}
+          aria-current={active ? "page" : undefined}
+          title={path}
+          onClick={() =>
+            folder
+              ? wb.run(() => wb.folder(path))
+              : item.supported === false
+                ? wb.fileTools.manage(item)
+                : wb.open([path])
+          }
+        >
+          <ItemIcon item={item} />
+          <span className="ellipsis">{name}</span>
+          {(tab?.dirty ?? item.dirty) ? (
+            <span className="dirty" title="Unsaved draft" />
+          ) : (tab ? tab.meta.localVersion : item.localVersion) ? (
+            <History className="local-history" size={13} aria-label="Local version" />
+          ) : null}
+        </button>
+        {!folder && (
+          <IconButton
+            icon={Ellipsis}
+            label={`Actions for ${name}`}
+            onClick={() => wb.fileTools.manage(item)}
+          />
+        )}
+      </div>
     );
   };
   return (
@@ -99,15 +117,13 @@ export function SideBar({ wb }: { wb: Workbench }) {
                 onClick={() => wb.run(() => wb.folder(parentFolder(wb.directory)))}
               />
               <IconButton
-                icon={X}
-                label="Close folder"
-                onClick={() => {
-                  wb.directory = "";
-                  wb.notify();
-                }}
+                icon={FolderPlus}
+                label="Create folder here"
+                onClick={() => wb.fileTools.show({ type: "mkdir", folder: wb.directory })}
               />
+              <IconButton icon={X} label="Close folder" onClick={wb.clearFolder} />
             </div>
-            {filesShown && (wb.files.length ? wb.files.map(entry) : <p>No supported files</p>)}
+            {filesShown && (wb.files.length ? wb.files.map(entry) : <p>Empty folder</p>)}
           </section>
         ) : (
           <button type="button" className="explorer-line" onClick={() => wb.run(() => wb.folder())}>
@@ -167,8 +183,6 @@ export function NewFile({ wb }: { wb: Workbench }) {
   );
 }
 
-import { AgentSetup } from "./AgentSetup";
-import { Welcome } from "./Connections";
 export function Home({ wb }: { wb: Workbench }) {
   if (wb.initializing) return null;
   if (wb.setupStep === "agents")
@@ -187,12 +201,16 @@ export function Home({ wb }: { wb: Workbench }) {
         />
       </div>
     );
-  if (wb.setupStep === "workspace" || wb.settings?.workspaceFeatures?.onboarded === false)
+  if (wb.setupStep === "workspace")
     return (
       <div className="home">
         <WorkspaceSetup wb={wb} onboarding />
       </div>
     );
+  return <Landing wb={wb} key={wb.workspace.format} />;
+}
+function Landing({ wb }: { wb: Workbench }) {
+  const [query, find] = useState("");
   const { format } = wb.workspace;
   const invoiceHome = format === "invoices" && wb.features.invoices;
   const description = {
@@ -206,13 +224,17 @@ export function Home({ wb }: { wb: Workbench }) {
   };
   return (
     <div className="home">
-      <div className="start">
+      <div className="start file-landing">
         <div className="welcome-row">
           <div>
-            <h1>Workspace</h1>
+            <h1>Files</h1>
             <p className="muted">{description[format]}</p>
           </div>
           <div className="rb-row home-actions">
+            <button type="button" className="rb-btn" onClick={() => wb.run(() => wb.folder())}>
+              <Folder size={16} />
+              Open folder
+            </button>
             {wb.features.charts && wb.hasSavedCharts && (
               <button
                 type="button"
@@ -255,55 +277,97 @@ export function Home({ wb }: { wb: Workbench }) {
             )}
           </div>
         </div>
-        <Welcome wb={wb} />
+        <button
+          type="button"
+          className="file-search"
+          onClick={() => wb.projects.open({ type: "search" })}
+        >
+          <Search size={17} />
+          <span>Search projects and documents</span>
+          <kbd>{shortcut("K")}</kbd>
+        </button>
+        {wb.projects.count + wb.reviewCount > 0 && (
+          <button type="button" className="file-reviews" onClick={wb.projects.inbox}>
+            <Inbox size={16} />
+            {wb.projects.count + wb.reviewCount} awaiting review
+            <span className="spacer" />
+            Open inbox
+          </button>
+        )}
+        {wb.directory && (
+          <section className="folder-contents">
+            <div className="file-toolbar">
+              <IconButton
+                label="Up one folder"
+                icon={ArrowUp}
+                onClick={() => wb.run(() => wb.folder(parentFolder(wb.directory)))}
+              />
+              <h2 className="ellipsis" title={wb.directory}>
+                <Folder size={16} />
+                <span className="ellipsis">{basename(wb.directory)}</span>
+              </h2>
+              <span className="spacer" />
+              <input
+                type="search"
+                placeholder="Filter by name"
+                aria-label="Filter folder"
+                value={query}
+                onChange={(e) => find(e.target.value)}
+              />
+              <button
+                className="rb-btn"
+                type="button"
+                onClick={() => wb.fileTools.show({ type: "mkdir", folder: wb.directory })}
+              >
+                <FolderPlus size={15} />
+                New folder
+              </button>
+              <IconButton icon={X} label="Close folder view" onClick={wb.clearFolder} />
+            </div>
+            <p dir="ltr" className="muted ellipsis" title={wb.directory}>
+              {wb.directory}
+            </p>
+            <div className="folder-list">
+              {wb.files
+                .filter((item) => basename(item.path).toLowerCase().includes(query.toLowerCase()))
+                .map((item) => (
+                  <FileRow
+                    key={item.path}
+                    wb={wb}
+                    item={item}
+                    openFolder={(path) => {
+                      find("");
+                      void wb.run(() => wb.folder(path));
+                    }}
+                  />
+                ))}
+              {!wb.files.length && <p className="empty-directory">This folder is empty.</p>}
+              {!!wb.files.length &&
+                query &&
+                !wb.files.some((item) =>
+                  basename(item.path).toLowerCase().includes(query.toLowerCase()),
+                ) && <p className="empty-directory">No matching files.</p>}
+            </div>
+          </section>
+        )}
+        {wb.recent.length > 0 && (
+          <section>
+            <h2>
+              <Clock3 size={16} />
+              Recently opened
+            </h2>
+            {wb.recent.slice(0, 6).map((item) => (
+              <FileRow key={item.path} item={item} wb={wb} detail={parentFolder(item.path)} />
+            ))}
+          </section>
+        )}
         <ProjectHome wb={wb} />
         <h2>
           <FilePlus2 size={16} />
           Create new
         </h2>
         <NewFile wb={wb} />
-        {wb.recent.length > 0 ? (
-          <>
-            <h2>
-              <Clock3 size={16} />
-              Recently opened
-            </h2>
-            {wb.recent.slice(0, 6).map(({ path, dirty, localVersion }) => (
-              <button
-                type="button"
-                key={path}
-                className="home-file"
-                onClick={() => wb.open([path])}
-              >
-                <FileIcon kind={kindOf(path)} size={18} />
-                <span className="ellipsis">{basename(path)}</span>
-                {dirty ? (
-                  <span className="tag">Draft</span>
-                ) : localVersion ? (
-                  <span className="tag">Local version</span>
-                ) : null}
-                <small className="ellipsis" title={path}>
-                  <bdi dir="ltr">{parentFolder(path)}</bdi>
-                </small>
-                <ArrowUpRight size={15} />
-              </button>
-            ))}
-          </>
-        ) : (
-          <div className="first-use">
-            <HardDrive size={23} />
-            <div>
-              <strong>Drop files here to open them</strong>
-              <p className="muted">
-                Open PDFs, Word documents, workbooks, Markdown, text, CSV or Parquet. Scans are
-                recognized on this computer.
-              </p>
-            </div>
-            <button type="button" className="rb-btn" onClick={() => wb.run(() => wb.folder())}>
-              Open folder
-            </button>
-          </div>
-        )}
+        <Welcome wb={wb} />
       </div>
     </div>
   );

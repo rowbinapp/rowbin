@@ -57,8 +57,8 @@ const run = async (link?: string, warm?: string) => {
 };
 const service = spawn(cli, ["service"], { env, stdio: ["ignore", "ignore", "inherit"] });
 try {
-  for (let i = 0; i < 100 && !existsSync(join(home, "workspace-v8.sock")); i++) await Bun.sleep(50);
-  assert(existsSync(join(home, "workspace-v8.sock")), "Local service did not start");
+  for (let i = 0; i < 100 && !existsSync(join(home, "workspace-v9.sock")); i++) await Bun.sleep(50);
+  assert(existsSync(join(home, "workspace-v9.sock")), "Local service did not start");
   writeFileSync(source, "# Native fixture");
   for (const ext of ["xlsx", "docx", "csv"]) request("new", sample(ext));
   copyFileSync("desktop/tests/fixtures/reader.pdf", sample("pdf"));

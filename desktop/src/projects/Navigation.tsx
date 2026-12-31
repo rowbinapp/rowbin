@@ -48,6 +48,7 @@ export function ScanLabel({ item }: { item: Summary }) {
 }
 
 const pages = [
+  ["files", "Files", FolderClosed],
   ["overview", "Overview", BookOpen],
   ["documents", "Documents", Files],
   ["register", "Register", Table2],

@@ -39,3 +39,17 @@ export function pathInside(path: string, root: string) {
       .replace(/^\\\\\?\\([a-z]:\\)/, "$1");
   return normalize(path).startsWith(`${normalize(root).replace(/\\+$/, "")}\\`);
 }
+
+export function childPath(folder: string, leaf: string) {
+  const sep = windowsRoot(folder) ? "\\" : "/";
+  if (
+    !leaf.trim() ||
+    leaf === "." ||
+    leaf === ".." ||
+    leaf.includes("/") ||
+    leaf.includes("\0") ||
+    (sep === "\\" && /[\\:*?"<>|]/.test(leaf))
+  )
+    throw Error("Use one name inside the chosen folder.");
+  return folder + (folder.endsWith(sep) ? "" : sep) + leaf;
+}

@@ -227,6 +227,7 @@ function AgentConnections({ wb }: { wb: Workbench }) {
   const editing =
     wb.preferences === "access" ||
     wb.setupStep === "agents" ||
+    wb.fileTools.dialog?.type === "setup" ||
     wb.projects.modal?.type === "create";
   useEffect(() => {
     if (editing) return;

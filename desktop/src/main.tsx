@@ -10,6 +10,7 @@ import {
   Check,
   ChevronDown,
   Download,
+  Ellipsis,
   GitPullRequestArrow,
   HardDrive,
   History,
@@ -22,6 +23,9 @@ import {
 import { lazy, Suspense, useEffect, useRef, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import logo from "../icon.svg";
+import { AgentOffer } from "./files/AgentHandoff";
+import { FileDialogs } from "./files/Manage";
+import "./files/files.css";
 import { Home, NewFile, SideBar } from "./Files";
 import { Inbox, ProjectMark } from "./projects/Navigation";
 import { Review } from "./Results";
@@ -169,6 +173,15 @@ function Header() {
         <IconButton icon={Plus} label="Create file" onClick={fileMenu} />
       </div>
       <div className="header-buttons">
+        {wb.active && (
+          <IconButton
+            icon={Ellipsis}
+            label={`Manage ${wb.active.meta.name}`}
+            onClick={() => {
+              if (wb.active) wb.fileTools.manage({ path: wb.active.path, supported: true });
+            }}
+          />
+        )}
         {wb.active?.meta.kind === "pdf" || wb.active?.meta.readOnly ? (
           <button
             type="button"
@@ -383,21 +396,24 @@ function App() {
       <div className={`work-row ${wb.activityOpen ? "with-activity" : ""}`}>
         {wb.explorerVisible && <SideBar wb={wb} />}
         <main className="canvas">
-          {!wb.active &&
-            (wb.projects.active ? (
-              <Boundary key={wb.projects.active.id}>
-                <Suspense fallback={<Loader message="Opening project…" />}>
-                  <ProjectPage hub={wb.projects} project={wb.projects.active} />
-                </Suspense>
-              </Boundary>
-            ) : wb.projects.page === "inbox" ? (
-              <Inbox wb={wb} feed={feed} />
-            ) : (
-              <Home wb={wb} />
+          <AgentOffer wb={wb} />
+          <div className="file-stage">
+            {!wb.active &&
+              (wb.projects.active ? (
+                <Boundary key={wb.projects.active.id}>
+                  <Suspense fallback={<Loader message="Opening project…" />}>
+                    <ProjectPage hub={wb.projects} project={wb.projects.active} />
+                  </Suspense>
+                </Boundary>
+              ) : wb.projects.page === "inbox" ? (
+                <Inbox wb={wb} feed={feed} />
+              ) : (
+                <Home wb={wb} />
+              ))}
+            {wb.tabs.map((doc) => (
+              <FileView key={doc.id} doc={doc} />
             ))}
-          {wb.tabs.map((doc) => (
-            <FileView key={doc.id} doc={doc} />
-          ))}
+          </div>
         </main>
         <aside
           className="agent-panel"
@@ -413,6 +429,11 @@ function App() {
         </aside>
       </div>
       <StatusBar />
+      {wb.fileTools.dialog && (
+        <Boundary reset={wb.fileTools.close}>
+          <FileDialogs wb={wb} />
+        </Boundary>
+      )}
       {(wb.projects.modal || wb.projects.evidence) && (
         <Boundary reset={wb.projects.close}>
           <Suspense fallback={null}>

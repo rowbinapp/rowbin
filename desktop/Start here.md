@@ -5,12 +5,21 @@ on an Apple Silicon Mac running macOS 14 or later. For the portable build, keep
 `rowbin` beside the application. The local build is ad hoc signed and the installer
 is unsigned.
 
-## Choose your workspace
+## Start with your files
 
-On Home, choose a work format, review the suggested tools and select
-**Continue**. Connect agents on the second screen or choose **Skip for now**.
-**Skip setup** on the first screen opens **General** with all tools enabled.
-Change your choices later in **Settings → Features**.
+Open a folder from **Files**. Use **New folder** to organize it. Choose
+**…** next to a file or in its editor to rename, move, duplicate or send
+it to Trash. A move keeps the draft, saved history and Rowbin links together.
+Images, archives and other files without a reader have file actions too.
+
+Choose **New project** to make a folder searchable. Under **Files → Add
+files**, **Link in place** keeps an outside file at its original path and
+out of project search. **Copy into project** saves a separate copy that
+follows the destination folder's permissions. Remove a local link at any
+time without deleting the original.
+
+Use the optional **Setup guide** to choose a work format. Change the
+visible tools and default copy preference later in **Settings → Features**.
 
 Try **Documents** for searching files and scans. In **General**, start an invoice
 register with **New project → Project starter → Invoice register**. The
@@ -39,12 +48,18 @@ rows to a new file. Large CSV and TSV files open in the same read-only viewer.
 
 ## Use an agent
 
-During setup or in **MCP access → Share folder**, select the agents you use.
+Choose **Connect an agent** after adding a file or creating a project.
+You can also choose **Not now** and return to **MCP access → Share folder**.
 Choose a dedicated folder, then select **Review access → Connect and verify**.
 Follow the instructions for each client. By default agents can read files and
 drafts in that folder and propose changes. Edits need your approval.
+Under **Advanced permissions**, **Organize other file types** is off by
+default. Turn it on only for connections that need to manage those files.
+It covers the entire shared folder and its subfolders.
 When creating a project, check a connection to share its register and page.
-Revoke individual connections in **Settings → MCP access**.
+Revoke individual connections in **Settings → MCP access**. With an
+eligible connection, choose **Prepare task**, enter instructions, check
+the preview and click **Copy task**. Paste it into the client yourself.
 Open a file, select the relevant text or cells, then choose **⌘J → Ask → MCP client**.
 Check the task before pasting it into your client. The selection describes the task.
 The connection determines which files the client can read.
@@ -59,6 +74,8 @@ Run these commands from the folder containing this guide and the portable app.
 
 ```sh
 ./rowbin --version
+./rowbin list Examples
+./rowbin --json status Examples/Sales.csv
 ./rowbin inspect Examples/Sales.csv
 ./rowbin dataset calculation Examples/Orders.parquet --search North --sum Revenue --limit 5
 ./rowbin query --file Examples/Sales.csv "SELECT Quarter, SUM(Revenue) FROM data GROUP BY Quarter"

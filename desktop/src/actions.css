@@ -43,7 +43,7 @@
 .task-method button {display:flex;align-items:center;gap:5px;padding:5px 14px}
 .task-channel {font-size:12px}
 .task-channel :is(select,span) {flex:1;min-width:0}
-.task-channel select {max-width:64%;font-weight:470}
+.task-channel select {max-width:64%;height:32px;padding:3px 9px;border:1px solid #cdd5df;border-radius:7px;background:white;color:inherit;font-weight:470;text-overflow:ellipsis}
 .task-channel svg {color:#516078}
 .task-references summary,.source-label {cursor:pointer;color:var(--blue);font-size:12px;font-weight:480}
 .task-references pre {white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font:12px/1.5 var(--mono);max-height:170px;overflow:auto;padding:12px;background:var(--chrome);border-radius:7px;margin:8px 0 0}

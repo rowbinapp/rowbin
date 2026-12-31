@@ -89,6 +89,9 @@ try {
     pdf,
     "--range",
     "2",
+    // The test checks both English and Russian text, even on English-only hosts.
+    "--pdf-languages",
+    "eng,rus",
   );
   assert.match(job.result.answer, /5842/);
   assert(requests.some((s) => s.includes("Москва") && s.includes("5842")));

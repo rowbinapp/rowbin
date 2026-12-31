@@ -278,11 +278,13 @@ pub async fn run(job: &Job, action: &Value, chain: Option<&Chain>) -> Result<Val
                 job.confirm(json!({"kind":"Proposal","changes":changes,"path":path}))
                     .await?;
             }
-            let proposal = job.db().propose(
+            let proposal = job.db().propose_run(
                 &path,
                 required(&source, "revision")?,
                 &changes,
                 Some(&job.id),
+                None,
+                &job.request,
             )?;
             job.event(json!({"type":"proposal","proposal":proposal}))?;
             Ok(

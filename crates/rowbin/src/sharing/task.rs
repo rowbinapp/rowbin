@@ -217,6 +217,44 @@ pub(super) fn prepare(db: &Store, p: &Value) -> Result<Value> {
         };
         ensure!(allowed(&g, op), "Project action denied by this connection");
         projects::check_task(db, p, root)?
+    } else if action == "organize" {
+        ensure!(
+            allowed(&g, "status"),
+            "File organization denied by this connection"
+        );
+        let input = p["sources"].as_array().context("Choose source files")?;
+        ensure!(
+            (1..=12).contains(&input.len()),
+            "Choose one to twelve files"
+        );
+        let mut files = vec![];
+        for src in input {
+            ensure!(
+                src.as_object().is_some_and(|obj| obj
+                    .keys()
+                    .all(|k| matches!(k.as_str(), "path" | "revision"))),
+                "Select whole files for organization"
+            );
+            let path = Path::new(required(src, "path")?);
+            let rel = path
+                .strip_prefix(root)
+                .ok()
+                .and_then(Path::to_str)
+                .context("File outside the selected connection")?;
+            ensure!(files::scoped(root, rel)? == path, "File location changed");
+            let info = db.files(
+                "stat",
+                &json!({"root":root,"share":id,"shareVersion":p["version"],"path":path}),
+            )?;
+            ensure!(
+                info["conflict"] != true && info["revision"] == required(src, "revision")?,
+                "Source changed. Choose the file again."
+            );
+            files.push(
+                json!({"path":rel,"revision":info["revision"],"supported":info["supported"]}),
+            );
+        }
+        json!({"sources":files})
     } else {
         let op = match action {
             "ask" | "summarize" | "compare" | "extract" => "inspect",

@@ -44,9 +44,34 @@ const run = (...args: string[]) =>
     }),
   );
 try {
-  for (let i = 0; i < 120 && !existsSync(join(home, "workspace-v8.sock")); i++) await Bun.sleep(50);
-  assert(existsSync(join(home, "workspace-v8.sock")), "Bundled service did not start");
-  assert.equal(run("health").protocol, 8);
+  for (let i = 0; i < 120 && !existsSync(join(home, "workspace-v9.sock")); i++) await Bun.sleep(50);
+  assert(existsSync(join(home, "workspace-v9.sock")), "Bundled service did not start");
+  assert.equal(run("health").protocol, 9);
+  const folder = join(home, "organize");
+  run("mkdir", folder);
+  const source = join(folder, "original.zip");
+  const copy = join(folder, "copy.zip");
+  const moved = join(folder, "moved.zip");
+  const opaque = Buffer.from([0, 255, 23, 76, 0]);
+  writeFileSync(source, opaque);
+  const status = run("status", source);
+  assert.equal(status.supported, false);
+  assert.equal(run("list", folder, "--supported-only").length, 0);
+  run("duplicate", source, "--to", copy, "--revision", status.revision);
+  run("move", source, "--to", moved, "--revision", status.revision);
+  assert(!existsSync(source));
+  assert.deepEqual(readFileSync(moved), opaque);
+  assert.deepEqual(readFileSync(copy), opaque);
+  assert.equal(run("status", moved).fileId, status.fileId);
+  assert.notEqual(run("status", copy).fileId, status.fileId);
+  if (process.platform === "linux") {
+    // The isolated service's HOME also keeps this test out of the user's Trash.
+    const trash = join(home, ".local/share/Trash");
+    run("trash", copy, "--confirm");
+    assert(!existsSync(copy));
+    assert.deepEqual(readFileSync(join(trash, "files/copy.zip")), opaque);
+    assert(existsSync(join(trash, "info/copy.zip.trashinfo")));
+  }
   assert.deepEqual(run("templates", "list"), []);
   const template = {
     name: "Monthly check",

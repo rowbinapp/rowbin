@@ -33,7 +33,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 // Version 6 keeps templates local and rejects references to them from MCP.
 // Version 7 opens datasets without transferring their bytes to the editor.
 // Version 8 adds revision-bound calculation evidence and record links.
-pub const VERSION: u32 = 8;
+// Version 9 adds scoped file management, stable identities and local project links.
+pub const VERSION: u32 = 9;
 pub const MAX_MESSAGE: usize = 128 * 1024 * 1024;
 
 #[cfg(unix)]

@@ -9,6 +9,7 @@ import type { WorkspaceFeatures } from "./workspaceFeatures";
 export type Kind = "pdf" | "csv" | "parquet" | "xlsx" | "docx" | "md" | "txt";
 export type Protocol = "chat" | "responses" | "gemini" | "anthropic";
 export interface Meta {
+  fileId?: string;
   engine?: "duckdb";
   readOnly?: boolean;
   pdf?: { pages: [number, number][]; signed: boolean; languages: string[] };
@@ -26,6 +27,9 @@ export interface OpenFile extends Meta {
   data: string;
 }
 export type FileItem = {
+  supported?: boolean;
+  kind?: Kind | "other" | "folder";
+  fileId?: string;
   path: string;
   folder?: boolean;
   dirty?: boolean;
@@ -80,6 +84,7 @@ export type OcrPackList = {
   userBytes: number;
 };
 export type Settings = {
+  copyOnAdd?: boolean;
   workspaceFeatures: WorkspaceFeatures | { onboarded: false } | null;
   providers: Provider[];
   defaultProvider?: string;
@@ -315,12 +320,18 @@ export function kindOf(path: string): Kind {
   return (Object.keys(formats) as Kind[]).find((k) => formats[k].includes(extension)) ?? "txt";
 }
 
-export async function chooseFiles(): Promise<string[]> {
+export function readable(path: string) {
+  const ext = path.split(".").pop()?.toLowerCase();
+  return !!ext && Object.values(formats).some((list) => list.includes(ext));
+}
+export async function chooseFiles(all = false): Promise<string[]> {
   if (test) return rpc("chooseFiles");
   return (
     (await open({
       multiple: true,
-      filters: [{ name: "Documents and data", extensions: Object.values(formats).flat() }],
+      filters: all
+        ? undefined
+        : [{ name: "Documents and data", extensions: Object.values(formats).flat() }],
     })) ?? []
   );
 }

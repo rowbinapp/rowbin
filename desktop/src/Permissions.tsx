@@ -20,6 +20,7 @@ const labels: Record<string, string> = {
 type Policy = Record<string, string>;
 
 export type Scope = {
+  otherFiles?: boolean;
   root: string;
   policy: Policy;
   projects: string[];
@@ -60,6 +61,21 @@ export function Permissions({
           ))}
         </div>
       )}
+      <div className="allow-list">
+        <label>
+          <input
+            type="checkbox"
+            checked={!!draft.otherFiles}
+            onChange={(e) => edit({ ...draft, otherFiles: e.target.checked })}
+          />
+          Organize other file types
+        </label>
+        <p>
+          Include images, archives and other regular files. Agents can see their names and sizes.
+          Moving, copying and Trash follow the permissions below. Rowbin won’t read their contents
+          into the editor or index.
+        </p>
+      </div>
       <strong>Permissions</strong>
       {Object.entries(labels).map(([key, label]) => {
         const group = key === "servers" || key === "commands" ? key : null;
@@ -113,6 +129,12 @@ export function Summary({ draft, wb }: { draft: Scope; wb: Workbench }) {
   );
   return (
     <div className="permission-summary">
+      <p>
+        <strong>File types</strong>
+        {draft.otherFiles
+          ? "Documents and data · Other file types for organization"
+          : "Supported documents and data only"}
+      </p>
       {(["allow", "ask", "deny"] as const).map((level) => {
         const actions = entries
           .filter(([k]) => draft.policy[k] === level)

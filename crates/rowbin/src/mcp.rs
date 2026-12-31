@@ -4,7 +4,8 @@ pub(crate) mod visual;
 use crate::{
     builtin::Tool as Builtin,
     credentials, providers,
-    store::{Store, required, scoped},
+    sharing::files::scoped,
+    store::{Store, required},
 };
 use anyhow::{Context, Result, bail, ensure};
 use rmcp::{
@@ -64,17 +65,11 @@ pub(crate) fn catalog() -> Vec<Tool> {
             .extend(t.properties().as_object().unwrap().clone());
         tool(t.name(), t.description(), public, required)
     };
-    vec![
+    let mut tools = vec![
         tool(
             "rowbin_providers",
             "List configured provider IDs and models for Ask and Enrich. Does not contact providers.",
             json!({}),
-            &[],
-        ),
-        tool(
-            "rowbin_list",
-            "List supported files and folders inside the workspace.",
-            json!({"path":string}),
             &[],
         ),
         tool(
@@ -165,7 +160,9 @@ pub(crate) fn catalog() -> Vec<Tool> {
             job,
             &["id"],
         ),
-    ]
+    ];
+    tools.extend(crate::files::tools(true));
+    tools
 }
 pub(crate) fn project_catalog() -> Vec<Tool> {
     let s = json!({"type":"string"});
@@ -329,15 +326,29 @@ impl Access {
         if let Some(project) = &self.project {
             return self.project_action(project, op, p).await;
         }
-        visual::call_linked(file_request(&self.root, op, p, props.contains_key("path"))?).await
+        let request = file_request(&self.root, op, p, props.contains_key("path"))?;
+        let mut out = visual::call_linked(request).await?;
+        if crate::files::by_tool(op).is_some() {
+            // A path returned by list must be usable as the next tool's input.
+            crate::sharing::relative_paths(&mut out, &self.root);
+        }
+        Ok(out)
     }
 }
 pub(crate) fn file_request(root: &Path, op: &str, mut p: Value, has_path: bool) -> Result<Value> {
-    if has_path {
+    if let Some(spec) = crate::files::by_tool(op) {
+        spec.validate_arguments(&p)?;
         let path = match p["path"].as_str() {
-            Some("" | ".") | None if op == "list" => root.to_path_buf(),
+            Some("" | ".") | None if op == "list" => root.to_owned(),
             _ => scoped(root, required(&p, "path")?)?,
         };
+        p["path"] = json!(path);
+        p["root"] = json!(root);
+        p["op"] = json!(spec.wire);
+        return Ok(p);
+    }
+    if has_path {
+        let path = scoped(root, required(&p, "path")?)?;
         p["path"] = json!(path);
         p["root"] = json!(root);
     }

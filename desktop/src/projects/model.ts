@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { asError, type Kind, rpc } from "../bridge";
 import type { Workbench } from "../workbench";
 
-export type Page = "home" | "inbox" | "overview" | "documents" | "register" | "review";
+export type Page = "files" | "home" | "inbox" | "overview" | "documents" | "register" | "review";
 export type FieldType = "text" | "number" | "date" | "currency" | "checkbox" | "select" | "link";
 export type Value = string | number | boolean | null;
 export interface Field {

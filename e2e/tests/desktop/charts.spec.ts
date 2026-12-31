@@ -87,7 +87,7 @@ test("contextual charts save verified results, preview refreshed data and export
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(library.getByText("Save your first chart")).toBeVisible();
   await library.getByRole("button", { name: "Close dialog" }).click();
-  await expect(page.getByRole("heading", { name: "Workspace" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Files" })).toBeVisible();
   await expect(shortcut).toHaveCount(0);
   await page.keyboard.press("Meta+j");
   await expect(actions).toBeVisible();

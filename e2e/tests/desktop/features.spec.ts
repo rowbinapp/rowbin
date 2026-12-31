@@ -91,7 +91,7 @@ test("compact Home permits opening a file first and skipping setup persists Gene
   await desktop.open(desktop.file("Readme.txt", "Example"));
   await page.getByRole("button", { name: "Home", exact: true }).click();
   await page.getByRole("button", { name: "Skip setup" }).click();
-  await expect(page.getByRole("heading", { name: "Workspace", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Files", exact: true })).toBeVisible();
   await page.reload();
   await expect(page.locator(".welcome-row .primary")).toContainText("Open file");
   await expect(page.getByRole("button", { name: "New invoice register" })).toHaveCount(0);
