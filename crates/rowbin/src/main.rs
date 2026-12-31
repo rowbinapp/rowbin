@@ -305,7 +305,7 @@ enum Cmd {
         #[arg(long, conflicts_with = "save")]
         to: Option<PathBuf>,
     },
-    /// Compare, pin and restore saved versions of an editable document.
+    /// Compare, pin and restore saved versions, or set local history depth.
     #[command(subcommand)]
     Versions(Versions),
     Reject {
@@ -403,6 +403,9 @@ enum Cmd {
 }
 #[derive(Subcommand)]
 enum Versions {
+    /// Keep 2–1,000 recent versions per file in this profile (default 30).
+    /// Lowering the limit removes older unprotected versions on each file's next save.
+    Limit { count: i64 },
     /// List saved versions, newest first, including pins and the active local version.
     List { path: PathBuf },
     /// Compare a saved version with the working copy or another version.
@@ -782,6 +785,7 @@ impl Cli {
             Cmd::Proposals(Proposal::List) => json!({"op":"proposals"}),
             Cmd::Proposals(Proposal::Show { id }) => json!({"op":"proposals","id":id}),
             Cmd::Versions(cmd) => match cmd {
+                Versions::Limit { count } => json!({"op":"setSettings","name":"versionHistoryLimit","value":count}),
                 Versions::List { path } => json!({"op":"versions","path":absolute(path)?}),
                 Versions::Diff {
                     path,

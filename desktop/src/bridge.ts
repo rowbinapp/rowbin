@@ -85,6 +85,7 @@ export type OcrPackList = {
 };
 export type Settings = {
   copyOnAdd?: boolean;
+  versionHistoryLimit?: number;
   workspaceFeatures: WorkspaceFeatures | { onboarded: false } | null;
   providers: Provider[];
   defaultProvider?: string;

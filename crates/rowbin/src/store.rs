@@ -479,7 +479,7 @@ pub(crate) fn backup(db: &mut Connection, dest: &Path, expected: &str) -> Result
     // Retain the actual pre-write version even if its last occurrence is
     // older than the per-file window. The content itself is deduplicated.
     versions::record(&tx, dest, &before, "original", "Original on disk")?;
-    versions::prune(&tx, dest)?;
+    versions::reserve_backup(&tx, dest)?;
     tx.commit()?;
     Ok(())
 }
@@ -508,6 +508,12 @@ impl Store {
     pub fn start(home: &Path) -> Result<Self> {
         let db = Connection::open(home.join("workspace.sqlite3"))?;
         let schema: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        // Schema 8 carries a change-set journal that this build cannot
+        // reconcile. Refuse it before starting migrations or move recovery.
+        ensure!(
+            schema != 8,
+            "This workspace requires a Rowbin build with change-set support."
+        );
         ensure!(
             schema <= versions::SCHEMA,
             "This workspace needs a newer version of Rowbin."

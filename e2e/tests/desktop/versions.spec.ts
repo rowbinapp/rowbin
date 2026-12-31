@@ -2,6 +2,61 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, expectDesktopAccessibility, test } from "../../fixtures/desktop";
 
+test("local history depth warns before reducing and trims on the next save", async ({
+  desktop,
+  page,
+}, info) => {
+  const file = desktop.file("Versions.csv", "Region,Total\nWest,0\n");
+  for (const value of ["1", "2"]) {
+    const edit = desktop.run(
+      "propose",
+      file,
+      "--changes",
+      JSON.stringify([{ type: "setCell", cell: "B2", value }]),
+    );
+    desktop.run("apply", edit.id, "--save");
+  }
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const configure = async () => {
+    await page.keyboard.press("Meta+,");
+    await dialog.getByRole("button", { name: "Features", exact: true }).click();
+  };
+  const limit = dialog.getByRole("spinbutton", { name: "Versions per file" });
+  const save = dialog.getByRole("button", { name: "Save changes" });
+  await desktop.open(file);
+  await configure();
+  await expect(limit).toHaveValue("30");
+  await limit.fill("1");
+  await save.click();
+  await expect(limit).toBeFocused();
+  await limit.fill("2");
+  await expect(dialog.getByText(/next save will remove/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await configure();
+  await expect(limit).toHaveValue("30");
+  await limit.fill("2");
+  await expect(limit).toBeInViewport();
+  await limit.click({ trial: true });
+  await expectDesktopAccessibility(page);
+  await page.screenshot({ path: info.outputPath("history-limit.png"), animations: "disabled" });
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  expect(desktop.run("versions", "list", file).versions).toHaveLength(3);
+  await page.reload();
+  await desktop.open(file);
+  await configure();
+  await expect(limit).toHaveValue("2");
+  await page.keyboard.press("Escape");
+  await page.getByRole("gridcell", { name: "B2", exact: true }).dblclick();
+  await page.getByLabel("Edit cell").fill("3");
+  await page.keyboard.press("Enter");
+  await desktop.save();
+  await page.getByRole("button", { name: "Version history", exact: true }).click();
+  const history = page.getByRole("dialog", { name: "Version history" });
+  await expect(history.locator(".version-item")).toHaveCount(2);
+  await expect(history).toContainText("up to 2 recent versions");
+});
+
 test("compare, pin and restore local versions across reloads, keyboard saves and publish", async ({
   desktop,
   page,

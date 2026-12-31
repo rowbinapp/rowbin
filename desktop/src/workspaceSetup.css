@@ -110,13 +110,32 @@
 .workspace-setup .setup-actions .link { font-size: 13px; }
 .feature-settings > p { margin-bottom: 16px; font-size: 13px; }
 .feature-settings > label { justify-content: space-between; margin-bottom: 14px; font-weight: 550; }
-.feature-settings select {
+.feature-settings select, .history-limit input {
   border: 1px solid #cbd1da;
   border-radius: 6px;
   padding: 5px 8px;
   background: white;
   font-weight: 400;
 }
+.preferences section:has(.feature-settings) { scroll-padding-bottom: 66px; }
+.feature-settings .history-limit {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  font-size: 13px;
+  padding: 2px 0 14px;
+  border-bottom: 1px solid var(--line);
+}
+.history-limit strong { font-weight: 560; }
+.history-limit small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted-ink);
+}
+.history-limit input { width: 84px; margin-top: 5px; font-variant-numeric: tabular-nums; }
+.history-limit .history-warning { color: #94400d; margin-top: 6px; }
 .feature-settings .workspace-switch { padding: 9px 0; }
 .feature-settings .workspace-switch strong { font-size: 13px; }
 .feature-settings .setup-actions { position: sticky; bottom: -20px; background: white; padding: 12px 0; }

@@ -90,6 +90,30 @@ The user's own CLI and desktop use the local profile's authority.
   untouched. Copying into a project checks its active roots and exclusions
   when the copy is published. Folder permissions on that destination apply.
 
+### Local version storage
+
+[versions.rs](crates/rowbin/src/versions.rs) binds a version ID to its
+document path and whole-file SHA-256 digest. The service checks that binding
+before loading bytes and verifies the digest before returning them. A restore
+adds a new local version. Recovery drafts remain separate.
+
+[content.rs](crates/rowbin/src/versions/content.rs) reads legacy snapshots
+in place. For new content, FastCDC splits the original bytes at content-defined
+boundaries (4 KiB minimum, 16 KiB target, 64 KiB maximum). A single block
+stays inline. Larger files reference an ordered list of chunks, shared by
+digest within this profile. Each block uses zlib only if the result is smaller.
+Reconstructing the bytes requires no earlier versions or original file.
+
+The local history depth defaults to 30 and applies per document on save.
+The 2,000,000,000-byte budget counts unique stored payloads and 32 bytes per
+chunk reference. SQLite triggers update the total and release unreferenced
+content in the same transaction as the version change. Before replacing a
+file, the service commits a recoverable backup and checks the byte budget.
+The per-file trim runs with the save so a failed write cannot apply a
+reduced depth. The service protects pins, active local versions, the
+revisions that drafts and local versions depend on, and the input and
+output of the current save.
+
 ## Workspace interfaces
 
 [workspace/mod.rs](crates/rowbin/src/workspace/mod.rs) defines the internal
@@ -116,7 +140,8 @@ and a new session after rejoining. They do not simulate network delivery.
 
 A future hosted adapter should authenticate each user and agent for a
 specific workspace and check membership on reads, writes, search, events
-and model requests. The server would own file versions and the index.
+and model requests. The server would own file versions, retention limits
+and the index. Local history preferences apply only to the local profile.
 Clients could discover changes by cursor, fetch content on demand and keep
 a local cache. An explicit add or save in a shared workspace would publish
 the new revision. Local references, ordinary local folders and unsaved
