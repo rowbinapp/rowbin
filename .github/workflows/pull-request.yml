@@ -2,6 +2,8 @@ name: Pull request
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
@@ -19,6 +21,7 @@ jobs:
           bun-version: 1.4.5
       - run: bun run release:test
       - name: Check title and upgrade notes
+        if: github.event_name == 'pull_request'
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
