@@ -28,7 +28,7 @@
     "desktop:typecheck": "tsc --noEmit",
     "desktop:runtime": "bash scripts/desktop/pdf-runtime.sh",
     "desktop:test": "bun run desktop:runtime && cargo test --locked && cargo build --locked -p rowbin && bun test ./desktop/tests/*.integration.ts",
-    "desktop:quality": "bun run desktop:typecheck && bun run lint && cargo fmt --check --all && bash scripts/desktop/sidecar.sh && cargo clippy --workspace --locked --all-targets -- -D warnings"
+    "desktop:quality": "bash scripts/desktop/quality.sh"
   },
   "dependencies": {
     "@betteroffice/docx": "0.8.0",
