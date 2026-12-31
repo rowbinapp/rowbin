@@ -229,17 +229,30 @@ test("MCP OCR jobs, PDF analysis and chunked exports stay inside the selected ro
     await w.run("approve", launch.id, launch.approval.id);
     return (await w.status(launch.id, status)).result;
   }
+  async function completedJob(id: string) {
+    const job = await until(
+      () => tool("job", { id }),
+      (job) => job.status !== "running",
+    );
+    expect(job.status).toBe("completed");
+    return job;
+  }
+  async function read(name: "inspect" | "query", args: object) {
+    const result = await tool(name, args);
+    // Slow PDF reads return a scoped job instead of the page or rows.
+    return result.pdfPending ? (await completedJob(result.id)).result : result;
+  }
   const list = await tool("providers", {});
   expect(list.providers[0].command).toBeUndefined();
   const path = "reader.pdf";
   const ocr = await tool("ocr", { path, range: "2", languages: "eng,rus" });
-  const done = await w.status(ocr.id, "completed");
+  const done = await completedJob(ocr.id);
   expect(done.result.recognized).toBe(1);
   expect(done.events.map((e: { type: string }) => e.type)).not.toContain("approval");
   await tool("job", { id: ocr.id }, "other", "failed");
-  expect((await tool("inspect", { path, range: "2" })).sections[0].text).toContain("5842");
+  expect((await read("inspect", { path, range: "2" })).sections[0].text).toContain("5842");
   expect(
-    (await tool("query", { path, range: "2", sql: "SELECT _row,method FROM data" })).rows,
+    (await read("query", { path, range: "2", sql: "SELECT _row,method FROM data" })).rows,
   ).toEqual([[2, "ocr"]]);
   const launch = await tool("export", { path, format: "pdf" });
   const finished = await w.status(launch.id, "completed");
