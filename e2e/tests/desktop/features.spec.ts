@@ -16,6 +16,7 @@ test("choose a format, customize recommendations, cancel and restore them", asyn
   await page.getByText("Invoices & bookkeeping", { exact: true }).click();
   await expect(tool("Invoice starter")).toBeChecked();
   await expect(tool("Charts")).toBeChecked();
+  await expect(page.getByRole("button", { name: /chart/i })).toHaveCount(0);
   await expect(tool("SQL editor")).not.toBeChecked();
   await page.screenshot({ path: info.outputPath("onboarding.png"), animations: "disabled" });
   await page.getByRole("radio", { name: "Invoices & bookkeeping" }).press("ArrowUp");
@@ -29,7 +30,7 @@ test("choose a format, customize recommendations, cancel and restore them", asyn
   await button("Continue").click();
   await button("Skip for now").click();
   await expect(button("Customize workspace")).toBeVisible();
-  await expect(button("Charts")).toHaveCount(0);
+  await expect(page.locator(".welcome-row .primary")).toContainText("Search documents");
   await expect(page.locator(".new-types button")).toHaveCount(3);
   await page.keyboard.press("Meta+n");
   await expect(page.getByRole("dialog").locator(".new-types button")).toHaveCount(3);
@@ -39,11 +40,9 @@ test("choose a format, customize recommendations, cancel and restore them", asyn
   await format.selectOption("analysis");
   await expect(tool("SQL editor")).toBeChecked();
   await expect(tool("Invoice starter")).not.toBeChecked();
-  await expect(button("Charts")).toHaveCount(0);
   await button("Cancel").click();
   await page.reload();
-  await expect(button("Customize workspace")).toBeVisible();
-  await expect(button("Charts")).toHaveCount(0);
+  await expect(page.locator(".welcome-row .primary")).toContainText("Search documents");
   await desktop.open(desktop.file("Sales.csv", "Name,Sales\nMay,315\n"));
   await expect(page.getByRole("grid", { name: "CSV data" })).toBeVisible();
   await expect(button("SQL")).toHaveCount(0);
@@ -66,11 +65,12 @@ test("choose a format, customize recommendations, cancel and restore them", asyn
   await expectDesktopAccessibility(page);
   await page.screenshot({ path: info.outputPath("features.png"), animations: "disabled" });
   await button("Save changes").click();
-  await expect(button("Charts")).toBeVisible();
+  await expect(button("Charts")).toHaveCount(0);
   await expect(button("SQL")).toBeVisible();
   await expect(button("Chart")).toBeVisible();
   await page.reload();
-  await expect(button("Charts")).toBeVisible();
+  await expect(page.locator(".welcome-row .primary")).toHaveText("New project");
+  await expect(button("Chart library")).toHaveCount(0);
   await expect(page.locator(".new-types button")).toHaveCount(5);
   await button("Customize workspace").click();
   await expect(format).toHaveValue("coordination");
@@ -93,8 +93,78 @@ test("compact Home permits opening a file first and skipping setup persists Gene
   await page.getByRole("button", { name: "Skip setup" }).click();
   await expect(page.getByRole("heading", { name: "Workspace", exact: true })).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("button", { name: "New invoice register" })).toBeVisible();
+  await expect(page.locator(".welcome-row .primary")).toContainText("Open file");
+  await expect(page.getByRole("button", { name: "New invoice register" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /chart/i })).toHaveCount(0);
   expect(desktop.run("settings").workspaceFeatures.format).toBe("general");
+  await page.getByRole("button", { name: "New project", exact: true }).click();
+  const starter = page.getByLabel("Project starter");
+  await expect(starter).toHaveValue("blank");
+  await starter.selectOption({ label: "Invoice register" });
+  await page.getByRole("button", { name: "Choose folder" }).click();
+  await page.getByLabel("Project name").fill("Invoices");
+  await page.getByRole("dialog").getByRole("button", { name: "Create project" }).click();
+  await expect(page.getByLabel("Project pages").getByText("Register")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+});
+
+test("Home shows saved charts beside the primary action only in chart-enabled workspaces", async ({
+  page,
+  desktop,
+}, info) => {
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const nav = page.getByRole("navigation", { name: "Workspace navigation" });
+  const header = page.locator(".welcome-row");
+  await page.getByText("Data analysis", { exact: true }).click();
+  await button("Continue").click();
+  await button("Skip for now").click();
+  await expect(header.locator(".primary")).toContainText("Open a table");
+  await expect(page.getByRole("button", { name: /chart/i })).toHaveCount(0);
+  const path = desktop.file("Orders.csv", "Item,Amount\nTape,2\nGlue,4\n");
+  desktop.run("chart", "create", "--file", path, "--x", "Item", "--y", "Amount");
+  await expect(header.getByRole("button", { name: "Chart library" })).toBeVisible();
+  await expect(nav.getByRole("button", { name: /chart|invoice/i })).toHaveCount(0);
+  await expect(button("Review inbox")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("analysis-home.png") });
+  await expectDesktopAccessibility(page);
+  await page.keyboard.press("Meta+j");
+  const menu = page.getByRole("toolbar", { name: "Available actions" });
+  await expect(menu.getByRole("button", { name: "Open file" })).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(menu.getByRole("button", { name: "Chart library" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Chart library" })).toContainText("Amount by Item");
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 820, height: 540 });
+  await button("Customize workspace").click();
+  await page.getByLabel("Work format").selectOption("invoices");
+  await button("Save changes").click();
+  await expect(button("New invoice register")).toBeInViewport();
+  await expect(button("Chart library")).toBeInViewport();
+  await expect(nav.getByRole("button", { name: /chart|invoice/i })).toHaveCount(0);
+  expect(await header.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: info.outputPath("invoice-home-compact.png") });
+  await button("Customize workspace").click();
+  await page.getByLabel("Work format").selectOption("documents");
+  await button("Save changes").click();
+  await expect(header.locator(".primary")).toContainText("Search documents");
+  await expect(button("Chart library")).toHaveCount(0);
+  await expect(button("New invoice register")).toHaveCount(0);
+  expect(desktop.run("chart", "list")).toHaveLength(1);
+});
+
+test("document actions stay focused on text even with a saved chart", async ({ page, desktop }) => {
+  const path = desktop.file("Orders.csv", "Item,Amount\nTape,2\nGlue,4\n");
+  desktop.run("chart", "create", "--file", path, "--x", "Item", "--y", "Amount");
+  await page.getByRole("button", { name: "Skip setup" }).click();
+  await expect(page.getByRole("button", { name: "Chart library" })).toBeVisible();
+  await desktop.open(desktop.file("Agreement.md", "Draft agreement"));
+  await page.keyboard.press("Meta+j");
+  const menu = page.getByRole("toolbar", { name: "Available actions" });
+  await expect(menu.getByRole("button", { name: "Summarize" })).toBeVisible();
+  await expect(menu.getByRole("button", { name: /chart/i })).toHaveCount(0);
 });
 
 test("Documents keeps files, reviews and linked charts available without creation tools", async ({
@@ -108,6 +178,7 @@ test("Documents keeps files, reviews and linked charts available without creatio
   await button("Continue").click();
   await button("Skip for now").click();
   await expect(button("Customize workspace")).toBeVisible();
+  await expect(button("Chart library")).toHaveCount(0);
   await button("Create project").click();
   await expect(page.getByLabel("Project starter")).toHaveCount(0);
   await button("Choose folder").click();
@@ -127,6 +198,7 @@ test("Documents keeps files, reviews and linked charts available without creatio
   await expect(button("Ask")).toBeVisible();
   for (const name of [
     "Create chart",
+    "Chart library",
     "SQL editor",
     "Create view",
     "Enrich records",

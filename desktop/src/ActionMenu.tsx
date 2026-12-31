@@ -9,6 +9,7 @@ import {
   FileSearch,
   FileText,
   FolderOpen,
+  Library,
   Link2,
   ListFilter,
   type LucideIcon,
@@ -25,6 +26,7 @@ import { FileIcon } from "./ui";
 import type { Workbench } from "./workbench";
 
 type Choice = { id: Intent; title: string; description: string; icon: LucideIcon; prompt: string };
+type Shortcut = { title: string; description?: string; icon: LucideIcon; act: () => void };
 
 export function choices({ project, files }: ActionRequest): Choice[] {
   const kind = files[0]?.doc.meta.kind;
@@ -154,11 +156,26 @@ export function Menu({
     const id = requestAnimationFrame(() => list.current?.querySelector("button")?.focus());
     return () => cancelAnimationFrame(id);
   }, []);
-  const extras = [
-    { title: "Open file", icon: FileSearch, act: wb.openFiles },
-    { title: "Connect MCP client", icon: Plug, act: () => wb.configure("access") },
-    { title: "Run a tool", icon: Wrench, act: wb.openTools },
-  ];
+  const shortcuts: Shortcut[] = items.length
+    ? []
+    : [
+        { title: "Open file", icon: FileSearch, act: wb.openFiles },
+        { title: "Connect MCP client", icon: Plug, act: () => wb.configure("access") },
+        { title: "Run a tool", icon: Wrench, act: wb.openTools },
+      ];
+  const home = !file && !request.project && wb.projects.page === "home";
+  if (
+    wb.features.charts &&
+    (wb.hasSavedCharts || wb.drafts.length > 0) &&
+    (home || items.some(({ id }) => id === "chart"))
+  ) {
+    shortcuts.push({
+      title: "Chart library",
+      description: home ? undefined : "Browse saved charts and agent drafts",
+      icon: Library,
+      act: () => wb.openChart({ library: true }),
+    });
+  }
   return (
     <>
       {request.project ? (
@@ -192,12 +209,21 @@ export function Menu({
           all[next]?.focus();
         }}
       >
-        {items.map(({ id, title, description, icon: Icon }) => (
-          <button type="button" key={id} onClick={() => pick(id)} aria-label={title}>
-            <Icon size={17} />
+        {[...items, ...shortcuts].map((item) => (
+          <button
+            type="button"
+            key={item.title}
+            aria-label={item.title}
+            onClick={() => {
+              if ("id" in item) return pick(item.id);
+              wb.dismissActions();
+              item.act();
+            }}
+          >
+            <item.icon size={17} />
             <span>
-              <strong>{title}</strong>
-              <small>{description}</small>
+              {item.description ? <strong>{item.title}</strong> : item.title}
+              {item.description && <small>{item.description}</small>}
             </span>
             <ChevronRight size={15} />
           </button>
@@ -216,21 +242,6 @@ export function Menu({
             )}
           </div>
         )}
-        {!items.length &&
-          extras.map(({ title, icon: Icon, act }) => (
-            <button
-              type="button"
-              key={title}
-              onClick={() => {
-                wb.dismissActions();
-                void act();
-              }}
-            >
-              <Icon size={17} />
-              <span>{title}</span>
-              <ChevronRight size={15} />
-            </button>
-          ))}
       </div>
     </>
   );

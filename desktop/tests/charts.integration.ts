@@ -24,6 +24,7 @@ test("local charts aggregate verified cells, preserve last result and require co
   const start = "Team,Cost,Units\nEast,31,1\nWest,15,2\nEast,16,4\n";
   const path = w.file(file, start);
   const call = chart(w.home);
+  const hasSavedCharts = async () => (await rpc(w.home, { op: "inbox" })).hasSavedCharts;
   const source = { path };
   const p = await call("preview", { source, spec });
   expect(p.data.labels).toEqual(["East", "West"]);
@@ -31,12 +32,15 @@ test("local charts aggregate verified cells, preserve last result and require co
   expect(p.source.revision).toBeString();
   expect(p.columns).toEqual(["Team", "Cost", "Units"]);
   expect(await call("list")).toEqual([]);
+  expect(await hasSavedCharts()).toBe(false);
   const saved = await call("create", { source: p.source, spec: p.spec });
+  expect(await hasSavedCharts()).toBe(true);
   expect(saved.status).toBe("saved");
   expect(saved.appLink).toStartWith("rowbin://chart/");
   expect(saved.version).toBe(1);
   const { id, version } = saved;
   await w.restart();
+  expect(await hasSavedCharts()).toBe(true);
   expect((await call("list"))[0]).toMatchObject({ id, appLink: saved.appLink });
   w.file(file, `${start}West,55,2\n`);
   const prev = await call("get", { id });
@@ -59,6 +63,9 @@ test("local charts aggregate verified cells, preserve last result and require co
   expect(renamed.spec.title).toBe("Team trend");
   await call("delete", { id: clone.id, version: 2 });
   expect((await call("list")).length).toBe(1);
+  expect(await hasSavedCharts()).toBe(true);
+  await call("delete", { id, version: next.version });
+  expect(await hasSavedCharts()).toBe(false);
 });
 
 test("deep links resolve local selections without exposing a location or starting an action", async () => {
@@ -269,9 +276,12 @@ test("managed MCP draft links honor grants, versions and separate human approval
   await expect(call("export_chart", { id, format: "svg", destination: path })).rejects.toThrow();
   expect((await call("export_chart", { id, format: "svg" })).mime).toBe("image/svg+xml");
   const local = chart(root);
-  expect((await rpc(root, { op: "inbox" })).charts[0].id).toBe(id);
+  const inbox = await rpc(root, { op: "inbox" });
+  expect(inbox.charts[0].id).toBe(id);
+  expect(inbox.hasSavedCharts).toBe(false);
   const accepted = await local("accept", { id, version });
   expect(accepted.status).toBe("saved");
+  expect(await rpc(root, { op: "inbox" })).toMatchObject({ charts: [], hasSavedCharts: true });
   const update = await call("update_chart", {
     id,
     version: accepted.version,
