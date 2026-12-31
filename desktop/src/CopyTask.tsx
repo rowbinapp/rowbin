@@ -28,7 +28,8 @@ function instructions(action: TaskAction, ref: Reference) {
     action === "organize"
       ? [
           "Start with rowbin_status on each relative path. Verify the revisions before acting and use only those files.",
-          "Use rowbin_inspect only on supported documents when needed. Ask before moving, duplicating or trashing files. Return a summary of proposed changes.",
+          "Use rowbin_inspect only on supported documents when needed. For moves, renames and new folders, submit one rowbin_propose_changeset with the exact source revisions. Return its appLink for my review.",
+          "Do not move, duplicate, create or trash files directly. If a change set is unavailable, describe the proposal and stop.",
         ]
       : ref.project
         ? [

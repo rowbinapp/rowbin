@@ -6,6 +6,7 @@ import {
   ChevronRight,
   CircleCheck,
   Clock3,
+  Files,
   Inbox,
   Plug,
   Activity as Pulse,
@@ -17,6 +18,7 @@ import { running, Turn } from "./Activity";
 import { connectionStatus } from "./agentClients";
 import { basename, clientName, type JobSummary, rpc } from "./bridge";
 import type { List, Share } from "./Connections";
+import { origin, plural, type Summary } from "./files/changes";
 import { Review } from "./Results";
 import { ToolRequest } from "./ToolRequest";
 import { IconButton, Loader } from "./ui";
@@ -88,9 +90,41 @@ function JobRow({ job, wb }: { job: JobSummary; wb: Workbench }) {
   );
 }
 
-function Pending({ wb, jobs }: { wb: Workbench; jobs: JobSummary[] }) {
+function BatchEntry({ wb, set }: { wb: Workbench; set: Summary }) {
+  const review = set.status === "pending";
+  return (
+    <button
+      type="button"
+      className="job-item"
+      data-status={review ? "waiting" : set.status}
+      aria-label={`${review ? "Review" : "View"} change set ${set.title}`}
+      onClick={() => wb.fileTools.show({ type: "changeset", id: set.id })}
+    >
+      <Files size={16} />
+      <div>
+        <div className="ellipsis" title={set.title}>
+          {set.title}
+        </div>
+        <small>
+          {origin(set.source)} · {review ? plural(set.counts.total, "change") : set.status}
+          {review && set.counts.conflicts > 0
+            ? ` · ${plural(set.counts.conflicts, "conflict")}`
+            : ""}
+        </small>
+        <time>{when(set.created)}</time>
+      </div>
+      <ChevronRight size={14} />
+    </button>
+  );
+}
+function Pending({ wb, jobs, sets }: { wb: Workbench; jobs: JobSummary[]; sets: Summary[] }) {
   return (
     <>
+      {sets
+        .filter((s) => s.status === "pending")
+        .map((set) => (
+          <BatchEntry wb={wb} key={set.id} set={set} />
+        ))}
       {jobs
         .filter((j) => j.status === "waiting")
         .map((j) => (
@@ -127,26 +161,30 @@ export function ReviewQueue({ wb, feed }: { wb: Workbench; feed?: ActivityFeed }
   return (
     <section className="review-queue">
       <h3>File edits and job approvals</h3>
-      <Pending wb={wb} jobs={jobs} />
+      <Pending wb={wb} jobs={jobs} sets={feed.sets} />
     </section>
   );
 }
 function Feed({ wb, feed }: { wb: Workbench; feed?: ActivityFeed }) {
   if (!feed) return <Loader message="Loading activity…" />;
-  const { jobs, calls } = feed;
+  const { jobs, calls, sets } = feed;
   const active = jobs.filter((j) => j.status === "running");
-  const items = [...jobs.filter((j) => !running(j)), ...calls].sort(
-    (a, b) => b.created - a.created,
-  );
+  const applying = sets.filter((s) => s.status === "applying");
+  const items = [
+    ...jobs.filter((j) => !running(j)),
+    ...calls,
+    ...sets.filter((s) => s.status !== "pending" && s.status !== "applying"),
+  ].sort((a, b) => b.created - a.created);
   return (
     <>
       {wb.drafts.length > 0 ||
       wb.pending.length > 0 ||
+      sets.some((s) => s.status === "pending") ||
       jobs.some((j) => j.status === "waiting") ||
       wb.projects.count > 0 ? (
         <section>
           <h3>Needs review</h3>
-          <Pending jobs={jobs} wb={wb} />
+          <Pending jobs={jobs} wb={wb} sets={sets} />
           {wb.projects.count > 0 && (
             <button type="button" className="job-item" onClick={wb.projects.inbox}>
               <Inbox size={16} />
@@ -158,9 +196,12 @@ function Feed({ wb, feed }: { wb: Workbench; feed?: ActivityFeed }) {
           )}
         </section>
       ) : null}
-      {active.length > 0 && (
+      {(active.length > 0 || applying.length > 0) && (
         <section>
           <h3>Running</h3>
+          {applying.map((set) => (
+            <BatchEntry wb={wb} key={set.id} set={set} />
+          ))}
           {active.map((j) => (
             <JobRow key={j.id} wb={wb} job={j} />
           ))}
@@ -179,7 +220,9 @@ function Feed({ wb, feed }: { wb: Workbench; feed?: ActivityFeed }) {
           </div>
         )}
         {items.slice(0, feed.limit).map((item) =>
-          "seq" in item ? (
+          "counts" in item ? (
+            <BatchEntry key={item.id} wb={wb} set={item} />
+          ) : "seq" in item ? (
             <details className="mcp-call" key={`mcp-${item.seq}`}>
               <summary>
                 <Plug size={16} />

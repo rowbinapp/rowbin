@@ -243,6 +243,7 @@ fn save(db: &Store, p: &Value) -> Result<Value> {
     clients::describe(body)
 }
 fn forget_drafts(db: &rusqlite::Connection, id: &str) -> Result<()> {
+    crate::files::changesets::revoke(db, id)?;
     db.execute(
         "DELETE FROM charts WHERE status='draft' AND json_extract(owner,'$.share')=?",
         [id],
@@ -291,6 +292,7 @@ fn add_project(db: &Store, p: &Value) -> Result<Value> {
     let busy: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM jobs WHERE status IN ('running','waiting')
             AND json_extract(request,'$.share')=?1)
+         OR EXISTS(SELECT 1 FROM change_sets WHERE json_extract(summary,'$.status') IN ('pending','applying') AND json_extract(body,'$.owner.id')=?1)
          OR EXISTS(SELECT 1 FROM charts WHERE status='draft'
             AND json_extract(owner,'$.share')=?1)",
         [id],
@@ -388,7 +390,7 @@ pub(crate) async fn dispatch(runtime: &Runtime, p: &Value) -> Result<Value> {
             return Ok(json!(crate::store::json_rows(
                 &*db.db()?,
                 "SELECT json_object('seq',seq,'job',job,'client',client,'tool',tool,'path',path,'created',created,'result',result)
-                 FROM share_log WHERE ?1=0 OR job IS NULL ORDER BY seq DESC LIMIT ?2",
+                 FROM share_log WHERE ?1=0 OR (job IS NULL AND tool NOT IN ('propose_changeset','get_changeset')) ORDER BY seq DESC LIMIT ?2",
                 params![p["immediate"]==true, p["historyLimit"].as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(100)]
             )?));
         }
@@ -563,13 +565,28 @@ fn tools(g: &Value) -> Vec<rmcp::model::Tool> {
             .collect();
         std::sync::Arc::make_mut(&mut t.input_schema)["properties"][key]["enum"] = json!(names);
     }
-    tools.retain(|t| allowed(g, t.name.trim_start_matches("rowbin_")));
+    tools.retain(|t| {
+        let op = t.name.trim_start_matches("rowbin_");
+        allowed(g, op)
+            && (!matches!(op, "propose_changeset" | "get_changeset")
+                || allowed(g, "move")
+                || allowed(g, "mkdir"))
+    });
     tools.extend(mcp::visual::tools().into_iter().filter(|t| {
         let op = t.name.trim_start_matches("rowbin_");
         allowed(g, op)
             || (g["projects"].as_array().is_some_and(|a| !a.is_empty())
                 && allowed(g, &format!("project_{op}")))
     }));
+    if tools.iter().any(|t| t.name == "rowbin_get_changeset")
+        && let Some(link) = tools.iter_mut().find(|t| t.name == "rowbin_get_link")
+    {
+        let schema = std::sync::Arc::make_mut(&mut link.input_schema);
+        schema["properties"]["kind"]["enum"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("changeset"));
+    }
     tools
 }
 pub fn log(db: &Store, p: &Value, result: &str, job: Option<&str>) -> Result<()> {

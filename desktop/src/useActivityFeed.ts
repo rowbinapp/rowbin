@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { type JobSummary, type McpCall, rpc } from "./bridge";
+import type { Summary } from "./files/changes";
 import type { Workbench } from "./workbench";
 
 const pageSize = 100;
 export type ActivityFeed = {
   jobs: JobSummary[];
   calls: McpCall[];
+  sets: Summary[];
   limit: number;
   more: () => void;
 };
@@ -33,17 +35,19 @@ export function useActivityFeed(wb: Workbench) {
         // Take one extra from each stream to detect an earlier page after
         // merging them. Active jobs are never counted against this limit.
         const historyLimit = history ? limit + 1 : 0;
-        const [jobs, calls] = await Promise.all([
+        const [jobs, sets, calls] = await Promise.all([
           rpc<JobSummary[]>("jobs", { historyLimit }),
+          rpc<Summary[]>("changes", { action: "list", historyLimit }),
           history ? rpc<McpCall[]>("shareLog", { immediate: true, historyLimit }) : [],
         ]);
         if (!active) return;
         if (
+          sets.filter((s) => s.status === "pending").length !== wb.pendingChanges ||
           jobs.filter((j) => j.status === "waiting").length !== wb.waiting ||
           jobs.filter((j) => j.status === "running").length !== wb.running
         )
           await wb.inbox();
-        if (active) set({ jobs, calls, limit, more: () => expand(limit + pageSize) });
+        if (active) set({ jobs, calls, sets, limit, more: () => expand(limit + pageSize) });
       } catch (e) {
         if (active) wb.report(e);
       }

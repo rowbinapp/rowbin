@@ -146,6 +146,43 @@ export async function checkNative(workbench: Workbench) {
         throw Error("Unexpected composer in Agent Activity");
       await emit("rowbin-menu", "activity");
       await until(() => !workbench.activityOpen);
+      stage = "Review and undo an MCP change set";
+      const { id: share } = await rpc<{ id: string }>("shareSave", {
+        root: folder,
+        client: "custom",
+      });
+      const { revision } = await rpc<{ revision: string }>("shareCall", {
+        id: share,
+        tool: "rowbin_status",
+        arguments: { path: "Sort me.txt" },
+      });
+      const review = await rpc<{ appLink: string; status: string }>("shareCall", {
+        id: share,
+        tool: "rowbin_propose_changeset",
+        arguments: {
+          title: "File native report",
+          operations: [
+            { type: "mkdir", path: "Filed" },
+            { type: "move", path: "Sort me.txt", to: "Filed/Report.txt", revision },
+          ],
+        },
+      });
+      if (review.status !== "pending") throw Error("Expected a pending local review");
+      await workbench.navigateLink(review.appLink);
+      const choose = async (label: string) => {
+        const find = () =>
+          Array.from(document.querySelectorAll<HTMLButtonElement>(".change-foot button")).find(
+            (b) => b.textContent?.trim() === label && !b.disabled,
+          );
+        await until(() => !!find());
+        find()?.click();
+      };
+      await choose("Apply 2 changes");
+      await choose("Undo");
+      await choose("Undo 1 move");
+      await choose("Done");
+      await until(() => !document.querySelector("dialog[open]"));
+      await rpc("shareRemove", { id: share });
       // Both Office workers must load their own assets under the production
       // CSP, parse the file, re-open a Rust edit and serialize a snapshot.
       for (const [ext, selector, edit] of [

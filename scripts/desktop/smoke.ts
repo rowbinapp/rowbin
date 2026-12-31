@@ -57,9 +57,11 @@ const run = async (link?: string, warm?: string) => {
 };
 const service = spawn(cli, ["service"], { env, stdio: ["ignore", "ignore", "inherit"] });
 try {
-  for (let i = 0; i < 100 && !existsSync(join(home, "workspace-v9.sock")); i++) await Bun.sleep(50);
-  assert(existsSync(join(home, "workspace-v9.sock")), "Local service did not start");
+  for (let i = 0; i < 100 && !existsSync(join(home, "workspace-v10.sock")); i++)
+    await Bun.sleep(50);
+  assert(existsSync(join(home, "workspace-v10.sock")), "Local service did not start");
   writeFileSync(source, "# Native fixture");
+  writeFileSync(join(home, "Sort me.txt"), "Original for review");
   for (const ext of ["xlsx", "docx", "csv"]) request("new", sample(ext));
   copyFileSync("desktop/tests/fixtures/reader.pdf", sample("pdf"));
   copyFileSync("desktop/tests/fixtures/Orders.parquet", sample("parquet"));
@@ -125,6 +127,11 @@ try {
     "local-base",
   );
   console.log("Native template preview, model menu, keyboard dismissal and MCP draft passed.");
+  assert.equal(request("changes", "list")[0].status, "completed");
+  assert.equal(request("changes", "list")[1].status, "undone");
+  assert.equal(readFileSync(join(home, "Sort me.txt"), "utf8"), "Original for review");
+  assert(existsSync(join(home, "Filed")));
+  console.log("Native MCP proposal, review link, approved move and reviewed undo passed.");
   assert.match(request("inspect", sample("pdf"), "--range", "2").sections[0].text, /Москва/);
   assert(request("providers", "catalog").providers.length > 100);
   assert.deepEqual(request("project", "list"), []);

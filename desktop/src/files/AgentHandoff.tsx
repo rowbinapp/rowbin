@@ -8,6 +8,7 @@ import { pathInside } from "../platform";
 import { type Project, projectCall } from "../projects/model";
 import { Modal } from "../ui";
 import type { Workbench } from "../workbench";
+import { maxFiles } from "./changes";
 import type { FileDialog, Resource } from "./model";
 
 function covers(grant: Share, resource: Resource) {
@@ -15,7 +16,7 @@ function covers(grant: Share, resource: Resource) {
     return grant.projects.includes(resource.project) && grant.policy.projectRead !== "deny";
   return (
     resource.paths.length > 0 &&
-    resource.paths.length <= 12 &&
+    resource.paths.length <= maxFiles &&
     grant.policy.read !== "deny" &&
     resource.paths.every(
       (path) => pathInside(path, grant.root) && (readable(path) || grant.otherFiles),
@@ -62,7 +63,7 @@ export function ResourceButton({
   primary = false,
   shares,
 }: ActionProps & { shares: Share[] | undefined }) {
-  if (resource.paths.length > 12)
+  if (resource.paths.length > maxFiles)
     return (
       <button
         className="rb-btn"

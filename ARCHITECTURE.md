@@ -15,6 +15,7 @@ and MCP permissions unchanged.
 | --- | --- | --- |
 | Workspace | [workspace](crates/rowbin/src/workspace/), [store.rs](crates/rowbin/src/store.rs), [links.rs](crates/rowbin/src/links.rs) | Session, stable identity, snapshots, transactions and local events |
 | Files | [files](crates/rowbin/src/files/), [formats](crates/rowbin/src/formats/) | Operation catalog, file capabilities, local filesystem and recovery |
+| Change sets | [changesets](crates/rowbin/src/files/changesets/), [CLI](crates/rowbin/src/changes_cli.rs), [review](desktop/src/files/ChangeReview.tsx) | Versioned proposals, validation, local decisions, progress receipts, continuation and undo |
 | Agents | [main.rs](crates/rowbin/src/main.rs), [mcp.rs](crates/rowbin/src/mcp.rs), [sharing](crates/rowbin/src/sharing/) | Translate inputs, resolve grants, prepare references and return scoped results |
 | Review | [review.rs](crates/rowbin/src/review.rs), [versions.rs](crates/rowbin/src/versions.rs), [jobs.rs](crates/rowbin/src/jobs.rs) | Review pending actions, compare versions and accept or reject proposed edits |
 | Intelligence | [agent](crates/rowbin/src/agent/), [providers](crates/rowbin/src/providers/), [pdf](crates/rowbin/src/pdf/), [projects/index.rs](crates/rowbin/src/projects/index.rs) | Provider calls, OCR and indexing |
@@ -43,12 +44,16 @@ own typed requests and permission checks.
 | `move` or `rename` | `move` | `rowbin_move` | read, move |
 | `duplicate` | `duplicate` | `rowbin_duplicate` | read, create, export |
 | `trash --confirm` | `trash` | `rowbin_trash` | read, trash |
+| `changes plan` | `proposeChangeset` | `rowbin_propose_changeset` | read, propose, plus move or create per operation |
+| `changes show` | `getChangeset` | `rowbin_get_changeset` | read, propose, same grant and version |
 
 The service omits denied tools, queues a review if any required permission
 is **Ask**, and executes immediately only when every required permission
 is **Allow**. The first two operations also work with a fixed MCP root.
 The remaining rows require a revocable connection when called through MCP.
-The user's own CLI and desktop use the local profile's authority.
+The user's own CLI and desktop use the local profile's authority. For
+change sets, executing the MCP tool prepares or reads a proposal. Publishing
+is a separate local decision.
 
 1. The stdio server selects a folder or connection. The broker derives the
    grant version, root and identity from its own records. An MCP caller can
@@ -65,6 +70,34 @@ The user's own CLI and desktop use the local profile's authority.
 4. Publish through the service. Invalidate affected views through the local
    event cursor. Agent edits create recoverable versions. Replacing an
    original is a separate decision.
+
+### Change sets
+
+The desktop and CLI use the local `changes` request. MCP exposes two
+different operations, each scoped to a revocable grant. The
+[access module](crates/rowbin/src/files/changesets/access.rs) checks the
+grant version and root identity, validates relative paths and returns only
+the owning connection's results. It removes local roots, private warnings
+and filesystem diagnostics. A scoped link requires the same live grant.
+The connection can never select operations or confirm the batch through
+these tools. Its direct single-file permissions are independent.
+
+| Phase | Service behavior |
+| --- | --- |
+| Plan | Bind each source to its document ID, revision, filesystem stamp, parent, draft and active version. Bind the nearest existing destination parent. Expand explicit nested folder creations. Limit each set to 100 moves and 100 folder creations. |
+| Review | A preview runs the same checks without saving the changes. A revision preserves operation order, sources, grant and undo targets. It increments the version. Reading a pending review refreshes conflicts and warnings without advancing the version. |
+| Decide | Require a pending ID, matching version and an explicit confirmation to publish. A conditional SQLite update claims the exact review once. Rejection and connection changes close pending sets. |
+| Apply | Validate every selected row before the first write. Create parents before children, then move files in order through the existing file adapter. Verify each step under the database lock. Record successful operations and stop on the first failure. |
+| Recover | On startup, reconcile published renames from the journal and save their receipts with the document metadata. Mark an active set complete if every selected step has a receipt. Otherwise mark it interrupted. Never replay a filesystem operation. A crash between folder creation and its receipt may leave an unrecorded directory. |
+| Continue or undo | Build a new proposal for selected unfinished steps, or reverse recorded moves in reverse order. Verify source and target identities again. Leave created folders intact. Undo is local and remains available after disconnecting an agent. |
+
+Schema 10 stores change sets separately from temporary approval jobs.
+`change_sets` contains the versioned body and a small summary for the inbox
+and history. `pending_moves.step` associates a journal entry with the set ID
+and row. Protocol 10 clients can distinguish a rejected review from a
+partially applied batch. Each completed move updates project records and
+the local move and event logs. An older in-flight index scan must retry
+after a move so a reused path cannot inherit the original record.
 
 ### Identity and recovery
 
@@ -132,7 +165,7 @@ profile. It is not a network protocol.
 
 ### Future shared workspaces
 
-Version 0.9.0 has no hosted storage, account, subscription or sync worker.
+Version 0.10.0 has no hosted storage, account, subscription or sync worker.
 The [two-client tests](crates/rowbin/src/workspace/tests.rs) exercise a
 test-only shared store, index and model. They cover discovery, stale writes,
 isolated personal and organization workspaces, revocation during generation
@@ -161,6 +194,9 @@ also needs explicit decoding, writing and content-tool tests.
 
 Run `bun run quality`, `bun run test` and `bun run test:e2e`. The focused
 file tests are [service and CLI tests](desktop/tests/files.integration.ts)
-and [browser tests](e2e/tests/desktop/file-management.spec.ts). Use the
+and [browser tests](e2e/tests/desktop/file-management.spec.ts). Change sets
+have [broker, CLI and stdio tests](desktop/tests/changesets.integration.ts),
+[recovery tests](crates/rowbin/src/files/changesets/publish.rs) and
+[desktop workflows](e2e/tests/desktop/change-sets.spec.ts). Use the
 [upgrade check](README.md#upgrade-notes) when changing workspace persistence
 or the transport version.

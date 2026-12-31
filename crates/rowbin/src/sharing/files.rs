@@ -3,7 +3,9 @@ use crate::store;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::path::{Component, PathBuf};
 
-pub(crate) fn scoped(root: &Path, name: &str) -> Result<PathBuf> {
+// Change sets can include parents which do not exist yet. Keep the same
+// component and symlink checks, then verify parent identity on publication.
+pub(crate) fn planned(root: &Path, name: &str) -> Result<PathBuf> {
     let mut path = root.to_owned();
     ensure!(!name.is_empty(), "Use a relative path");
     for part in Path::new(name).components() {
@@ -19,6 +21,11 @@ pub(crate) fn scoped(root: &Path, name: &str) -> Result<PathBuf> {
         path.push(part);
         ensure!(!path.is_symlink(), "Cannot follow symlinks");
     }
+    ensure!(path != root, "Choose an item inside the shared folder");
+    Ok(path)
+}
+pub(crate) fn scoped(root: &Path, name: &str) -> Result<PathBuf> {
+    let path = planned(root, name)?;
     ensure!(store::scoped(root, name)? == path, "File location changed");
     Ok(path)
 }

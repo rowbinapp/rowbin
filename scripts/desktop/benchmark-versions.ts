@@ -1,7 +1,15 @@
 // Compare release binaries with identical documents and separate disposable
 // profiles. Draft transport is outside the save measurements.
 import { strict as assert } from "node:assert";
-import { existsSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { rpc } from "../../desktop/tests/bridge";
@@ -35,12 +43,24 @@ async function benchmark(binary: string) {
   const doc = fixture();
   writeFileSync(path, doc);
   const service = Bun.spawn([cli, "service"], { env, stdout: "ignore", stderr: "inherit" });
-  const call = (op: string, args = {}) => rpc(home, { op, path, ...args });
   let measurements: Record<string, number>;
   try {
+    // Each binary starts alone in a fresh profile and can use a different protocol.
+    const protocol = await until(
+      async () => {
+        for (const name of readdirSync(home)) {
+          const socket = /^workspace-v(\d+)\.sock$/.exec(name);
+          if (socket) return Number(socket[1]);
+        }
+        return 0;
+      },
+      Boolean,
+      30000,
+    );
+    const call = (op: string, args = {}) => rpc(home, { op, path, ...args }, protocol);
     await until(
       () => call("health").catch(() => null),
-      (v) => v?.protocol === 9,
+      (v) => v?.protocol === protocol,
       30000,
     );
     let revision = await call("diskRevision");

@@ -44,9 +44,10 @@ const run = (...args: string[]) =>
     }),
   );
 try {
-  for (let i = 0; i < 120 && !existsSync(join(home, "workspace-v9.sock")); i++) await Bun.sleep(50);
-  assert(existsSync(join(home, "workspace-v9.sock")), "Bundled service did not start");
-  assert.equal(run("health").protocol, 9);
+  for (let i = 0; i < 120 && !existsSync(join(home, "workspace-v10.sock")); i++)
+    await Bun.sleep(50);
+  assert(existsSync(join(home, "workspace-v10.sock")), "Bundled service did not start");
+  assert.equal(run("health").protocol, 10);
   const folder = join(home, "organize");
   run("mkdir", folder);
   const source = join(folder, "original.zip");
@@ -64,6 +65,41 @@ try {
   assert.deepEqual(readFileSync(copy), opaque);
   assert.equal(run("status", moved).fileId, status.fileId);
   assert.notEqual(run("status", copy).fileId, status.fileId);
+  const plan = join(home, "organize.json");
+  const subfolder = join(folder, "Archive", "Quarter 4");
+  const destination = join(subfolder, "File 01.zip");
+  writeFileSync(
+    plan,
+    JSON.stringify({
+      title: "Organize downloads",
+      operations: [
+        { type: "mkdir", path: subfolder },
+        { type: "move", path: moved, to: destination },
+        { type: "move", path: copy, to: join(folder, "File 02.zip"), selected: false },
+      ],
+    }),
+  );
+  const review = run("changes", "plan", "--file", plan);
+  assert.equal(review.status, "pending");
+  assert.equal(review.counts.conflicts, 0);
+  assert.equal(review.counts.selected, 3);
+  assert.equal(run("link", "--resolve", review.appLink).id, review.id);
+  assert(existsSync(moved) && !existsSync(subfolder));
+  const publish = (id: string) => run("changes", "apply", id, "--version", "1", "--confirm");
+  assert.equal(publish(review.id).counts.completed, 3);
+  assert(!existsSync(moved) && existsSync(copy));
+  assert.deepEqual(readFileSync(destination), opaque);
+  assert.equal(run("status", destination).fileId, status.fileId);
+  const reverse = run("changes", "undo", review.id);
+  assert.equal(reverse.counts.selected, 1);
+  assert(existsSync(destination));
+  assert.equal(publish(reverse.id).status, "completed");
+  assert.equal(run("changes", "show", review.id).status, "undone");
+  assert.deepEqual(readFileSync(moved), opaque);
+  assert(existsSync(subfolder) && !existsSync(destination));
+  console.log(
+    "Packaged change set, deep link, nested folders, skipped file, identity and reviewed undo passed.",
+  );
   if (process.platform === "linux") {
     // The isolated service's HOME also keeps this test out of the user's Trash.
     const trash = join(home, ".local/share/Trash");

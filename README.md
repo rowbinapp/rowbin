@@ -125,6 +125,30 @@ Drafts also appear in **Review inbox**, even when Charts is hidden.
 
 ## Features
 
+### Review a group of file changes
+
+In a folder or a project's **Files** tab, select up to 100 files. Shift-click
+to select a range. **Select all files** follows the current filter. Choose
+**Move** to pick a destination and optionally create nested folders, or
+**Rename** to find and replace literal text, add a prefix or suffix, or
+number files in order. The preview keeps extensions intact.
+
+1. Choose **Review changes**. Rowbin saves a *change set* in **Review inbox**.
+   The files stay in place until you apply it.
+2. Check both paths and any warnings about leaving a project or entering a
+   shared folder. Click the conflict count to see the affected rows. Edit a
+   destination or uncheck a row, then choose **Save review**.
+3. Check the revised selection and choose **Apply**. Rowbin checks the whole
+   selection before creating folders and moving files. It checks each step
+   again as it runs. A late conflict stops the batch. **Review remaining**
+   opens a separate proposal for the unfinished steps.
+4. Open the result in **Agent Activity** and choose **Undo** to review
+   reverse moves. Only unchanged files with available original paths are
+   eligible. Created folders stay in place.
+
+The [CLI](#review-a-change-set-from-the-cli) and connected agents can prepare
+the same review. No model or account is required for manual organization.
+
 ### Check a count or sum
 
 Select a register total, a value on a project chart or **Show calculation** in
@@ -237,6 +261,7 @@ its shared folder contains every source folder in the project.
 | Task | Example tools |
 | --- | --- |
 | Browse and check a working revision | `rowbin_list`, `rowbin_status` |
+| Propose a batch and follow its status | `rowbin_propose_changeset`, `rowbin_get_changeset` |
 | Organize files under a revocable grant | `rowbin_create`, `rowbin_mkdir`, `rowbin_move`, `rowbin_duplicate`, `rowbin_trash` |
 | Inspect a file or recognize scanned pages | `rowbin_inspect`, `rowbin_ocr` |
 | Trace a count or sum | `rowbin_chart_calculation`, `rowbin_dataset_calculation`, `rowbin_project_calculation` |
@@ -280,6 +305,19 @@ other file types, create a revocable connection in **MCP access**.
 </details>
 
 ### Review an agent's work
+
+For file organization, select files and choose **Prepare task**. Check the
+references, then paste the task into your MCP client. For example, ask it to
+group invoices by month and return one review link. The client calls
+`rowbin_status` for each source and includes the exact revisions in
+`rowbin_propose_changeset`. It can read the outcome by ID with
+`rowbin_get_changeset`. Both tools require a revocable connection.
+
+The proposal stays pending even when the connection has **Allow** on moves.
+Only the desktop or a trusted local CLI can apply, reject or undo a batch.
+Single-file tools retain their own permissions. To require approval for
+direct moves and folder creation too, set those permissions to **Ask**.
+Changing or revoking the connection invalidates its pending proposals.
 
 Select text or cells and choose **⌘J → Ask → MCP client** to prepare a task.
 Check the task before pasting it into your client. The selection describes what
@@ -352,6 +390,47 @@ without opening it. For projects, `project add PROJECT PATH --link` creates a
 local reference to an outside file, `--copy` uses the only project root, and
 `--copy-to FOLDER` selects one of several roots. `project links PROJECT`
 returns the IDs for `project unlink PROJECT FILE_ID`.
+
+### Review a change set from the CLI
+
+Continue the [folder example](#organize-a-working-folder) above. This shell
+command prepares two operations. `--file` accepts a JSON file or `-` for
+standard input. Local relative paths start in the CLI's working directory.
+
+```sh
+./release/rowbin --json changes plan --file - <<'JSON'
+{
+  "title": "File quarterly sales",
+  "operations": [
+    { "type": "mkdir", "path": "Reports/Archive" },
+    { "type": "move", "path": "Reports/Quarterly.csv", "to": "Reports/Archive/Sales.csv" }
+  ]
+}
+JSON
+```
+
+Open the returned `appLink` or find the proposal with `rowbin changes list`.
+For CLI review, use the actual ID and version in place of `ID` and `N`.
+
+| What you want to do | Command |
+| --- | --- |
+| Read the current review | `rowbin --json changes show ID` |
+| Save edited review JSON | `rowbin changes revise ID --version N --file review.json` |
+| Apply the exact reviewed version | `rowbin changes apply ID --version N --confirm` |
+| Decline the pending version | `rowbin changes reject ID --version N` |
+| Prepare a review of unfinished work | `rowbin changes remaining ID` |
+| Prepare a review of reverse moves | `rowbin changes undo ID` |
+
+Save the output of `show` as `review.json` to correct destinations or set
+`selected` to `false`. Preserve row order and source identity. Read the new
+version after `revise`. `remaining` and `undo` each require a separate
+decision on the returned proposal. Exit code 3 signals a conflict or an
+interrupted apply. Check `status` and the per-row results before continuing.
+
+Each set can include 100 file moves or renames and 100 folder creations,
+counting required parent folders. Moves must stay on the same volume and
+keep their extensions. Occupied names, swaps and overwrites are blocked.
+Use individual commands for copies, edits or Trash.
 
 ### Manage local version history
 
@@ -582,22 +661,24 @@ Timings vary with column count, data types, hardware and cache state.
 
 ### Upgrade notes
 
-This build keeps workspace protocol 9 and upgrades the database from
-schema 7 to 9. It leaves existing snapshots in place until they expire.
-Development profiles with schema 8 require a build that supports change sets.
+Rowbin 0.10.0 uses workspace protocol 10 and database schema 10. Quit older
+windows, CLI clients and MCP servers. Allow five idle minutes for the old
+service to exit. Back up the entire closed profile and original files, then
+update the app, CLI and MCP server together.
 
-Quit older windows and MCP servers. Allow five idle minutes for the old
-service to exit. Back up the closed profile before upgrading. Update the desktop
-app, CLI and MCP server together. The first launch migrates the workspace
-in place. Existing grants keep their permissions. Older binaries cannot
-open an upgraded profile. To roll back, restore your pre-upgrade backup
-in a separate profile with the old binaries.
+The first launch migrates the workspace in place. Existing grants keep their
+permissions. Existing snapshots stay readable in their original format until
+they expire. The upgrade also supports the change set and version history
+previews on schemas 8 and 9.
+
+Older binaries cannot open the upgraded profile. To roll back, restore your
+pre-upgrade backup in a separate profile with the old binaries. Restoring
+the profile leaves filesystem moves in place.
 
 To test the migration on macOS, build the CLI and run
-`bun scripts/desktop/verify-upgrade.ts /path/to/previous/rowbin [path-to-new-rowbin]`.
-Use the 0.8.0 or pre-migration 0.9.0 CLI as the previous build. This test
-upgrades a temporary profile, moves a document and restores both old and
-new versions after restart.
+`bun scripts/desktop/verify-upgrade.ts /path/to/previous/rowbin [path-to-new-rowbin]`
+with the published 0.8.0 or 0.9.0 CLI. The test upgrades a temporary profile,
+applies a reviewed move and restores both old and new versions after restart.
 
 ### Contributing
 

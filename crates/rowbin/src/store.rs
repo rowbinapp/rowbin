@@ -508,12 +508,6 @@ impl Store {
     pub fn start(home: &Path) -> Result<Self> {
         let db = Connection::open(home.join("workspace.sqlite3"))?;
         let schema: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        // Schema 8 carries a change-set journal that this build cannot
-        // reconcile. Refuse it before starting migrations or move recovery.
-        ensure!(
-            schema != 8,
-            "This workspace requires a Rowbin build with change-set support."
-        );
         ensure!(
             schema <= versions::SCHEMA,
             "This workspace needs a newer version of Rowbin."
@@ -561,7 +555,9 @@ impl Store {
         }
         crate::workspace::migrate(&db)?;
         crate::files::migrate(&db)?;
+        crate::files::changesets::migrate(&db)?;
         crate::files::recover(&db)?;
+        crate::files::changesets::recover(&db)?;
         let workspace_id: String =
             db.query_row("SELECT id FROM workspace_identity", [], |r| r.get(0))?;
         db.execute_batch("COMMIT;")?;
@@ -674,6 +670,7 @@ impl Store {
             return crate::files::execute(self, spec, p);
         }
         match op {
+            "changes" => return crate::files::changesets::dispatch(self, p),
             "drafts" => {
                 let db = self.db()?;
                 let items = json_rows(&db,
@@ -706,6 +703,11 @@ impl Store {
                     [],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )?;
+                let change_sets: i64 = db.query_row(
+                    "SELECT count(*) FROM change_sets WHERE json_extract(summary,'$.status')='pending'",
+                    [],
+                    |r| r.get(0),
+                )?;
                 let has_saved_charts: bool = db.query_row(
                     "SELECT EXISTS(SELECT 1 FROM charts WHERE status='saved')",
                     [],
@@ -722,6 +724,7 @@ impl Store {
                 )?;
                 return Ok(json!({
                     "pending": pending,
+                    "changeSets":change_sets,
                     "charts": crate::charts::drafts(&db)?,
                     "hasSavedCharts": has_saved_charts,
                     "waiting": waiting,

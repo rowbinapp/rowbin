@@ -281,6 +281,7 @@ fn validate(store: &Store, p: &Value, t: &Value) -> Result<()> {
             }
         }
         "chart" => crate::charts::can_open(store, p, id)?,
+        "changeset" => crate::files::changesets::check_link(store, p, id)?,
         "activity" | "review" => {
             let job: Option<String> = store
                 .db()?

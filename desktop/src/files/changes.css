@@ -1,0 +1,66 @@
+/* The same selection strip sits above both local and project files. */
+.folder-rows{min-width:0}
+.select-files,.select-files label,.change-title,.change-counts,.change-foot,.number-choice,.number-choice label,.change-error,.create-mark,.row-conflict,.row-warning{display:flex;align-items:center;gap:8px;min-width:0}
+.select-files{position:sticky;top:0;z-index:1;min-height:39px;background:white;border-bottom:1px solid var(--line);font-size:12px;color:var(--dim);flex-wrap:wrap;padding:4px 5px 4px 0}
+.select-files label{gap:5px;cursor:pointer}
+.select-files strong{color:var(--ink);font-weight:550}
+.select-files input,.folder-rows .file-entry>input,.selection-space{box-sizing:border-box;width:14px;height:14px;flex:none;margin:0 10px 0 7px;accent-color:var(--blue)}
+.select-files input,.folder-rows .file-entry>input,.change-line input[type=checkbox]{cursor:pointer}
+.folder-rows .file-entry[data-selected]{background:#edf4ff}
+.select-files:has(input:checked),.select-files:has(input:indeterminate){background:#f7faff}
+.change-form,.change-review{display:flex;flex-direction:column;min-width:0;gap:12px}
+.rb-modal:has(>.change-review),.rb-modal:has(>.change-form){width:min(852px,94vw);padding:19px 22px}
+.rb-modal:has(>.change-review)>header{margin-bottom:8px}
+.change-title{gap:10px;flex-wrap:wrap}
+.change-title h3{margin:0 auto 0 0;font-size:14px;font-weight:535;overflow-wrap:anywhere}
+.change-title span,.change-root,.undo-explanation,.number-choice span,.change-foot .muted,.change-form .muted{font-size:12px;color:var(--dim)}
+.change-root{overflow-wrap:anywhere;user-select:text;margin-top:-9px}
+.change-form fieldset,.change-review fieldset{margin:0;padding:0;min-width:0;border:0}
+.change-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 15px}
+.change-controls>label,.target-folder{display:flex;flex-direction:column;gap:4px;min-width:0;font-weight:520;font-size:12.5px}
+.change-controls input[type=text],.change-edit{min-width:0;width:100%;height:34px;border:1px solid #cbd1da;background:white;border-radius:6px;padding:5px 9px;font:inherit;font-weight:400;color:var(--ink)}
+.change-controls input::placeholder{color:#707883}
+.target-folder .rb-row{justify-content:space-between;height:34px}
+.target-folder .ellipsis{direction:rtl;text-align:left;font-weight:400}
+.number-choice{grid-column:1/-1;flex-wrap:wrap;justify-content:space-between;padding:2px 0}
+.number-choice input,.change-line input[type=checkbox]{width:14px;height:14px;margin:0;accent-color:var(--blue)}
+.change-counts{min-height:25px;font-size:12px;flex-wrap:wrap}
+.change-counts strong{font-weight:560}
+.change-count-alert,.row-conflict{color:#94372a}
+.change-breakdown{color:var(--dim)}
+.change-edit-hint{margin:0;color:var(--dim);font-size:12px}
+.change-count-alert{background:#fff3e9;border:1px solid #f5d6be;padding:2px 6px;border-radius:5px;font:inherit;display:flex;align-items:center;gap:4px;cursor:pointer}
+.change-count-alert:hover,.change-count-alert[aria-pressed=true]{background:#ffe5d4;border-color:#dfa879}
+.change-counts .link{font-weight:510}
+.change-table{max-height:min(53vh,505px);overflow:auto;overscroll-behavior:contain}
+.change-form .change-table{max-height:min(37vh,365px)}
+.name-pair,.change-line{display:grid;align-items:center;column-gap:12px;row-gap:5px;min-height:44px;padding:9px 10px;border-bottom:1px solid var(--line)}
+.name-pair{grid-template-columns:minmax(0,1fr) 16px minmax(0,1fr)}
+.name-pair bdi,.change-locator,.change-locator small{overflow-wrap:anywhere;user-select:text}
+.name-pair[data-unchanged=true]{color:var(--dim)}
+.name-pair svg,.change-arrow{color:#798198}
+.change-line{grid-template-columns:16px 76px minmax(0,1fr) 16px minmax(0,1.3fr) 28px}
+.change-line[data-selected=false]{color:var(--dim)}
+.change-line[data-conflict=true][data-selected=true]{background:#fff5ee}
+.change-line:hover:not(.pair-head,[data-conflict=true]){background:var(--chrome)}
+.change-kind,.create-mark,.change-locator small{font-size:12px;color:#535d6c}
+.change-kind{font-weight:490}
+.change-locator{min-width:0;font-weight:490;line-height:1.4}
+.change-locator small{display:block;font-weight:400}
+.create-mark svg{color:#ad611c;flex:none}
+.row-conflict,.row-warning{grid-column:3/-1;font-size:12px;gap:5px;overflow-wrap:anywhere}
+.row-warning{color:#885216}
+.row-conflict svg,.row-warning svg{flex:none}
+.step-done,.change-counts>svg{color:#17643e}
+.pair-head{background:var(--chrome);min-height:32px;font-size:11.5px;font-weight:545;color:#505a68;position:sticky;top:0;z-index:1;padding-block:6px;border-top:1px solid var(--line)}
+.change-foot,.change-error,.change-form .modal-actions{margin-top:5px;flex-wrap:wrap}
+.change-error{justify-content:space-between;margin-top:12px}
+.change-error p{margin:0;flex:1}
+@media (max-width:700px){
+ .change-line{grid-template-columns:16px minmax(0,1fr) 12px minmax(0,1fr) 28px;padding-inline:4px;column-gap:6px}
+ .change-kind,.change-line.pair-head>span:nth-child(2){display:none}
+ .row-conflict,.row-warning{grid-column:2/-1}
+ .rb-modal:has(>.change-review),.rb-modal:has(>.change-form){padding:15px}
+ .change-controls{gap:8px}
+ .change-controls:has(.target-folder){grid-template-columns:1fr}
+}
