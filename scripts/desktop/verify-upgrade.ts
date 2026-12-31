@@ -1,4 +1,4 @@
-// Upgrade an isolated, disposable profile populated by the published 0.8.0
+// Upgrade an isolated, disposable profile populated by a 0.8.0 or 0.9.0
 // CLI. No downloads, real agent registrations or access to a user's profile.
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
@@ -16,7 +16,7 @@ import { join, resolve } from "node:path";
 import { rpc } from "../../desktop/tests/bridge";
 import { until } from "../../desktop/tests/service";
 
-if (!process.argv[2]) throw Error("Pass the 0.8.0 rowbin executable and optionally the new one");
+if (!process.argv[2]) throw Error("Pass a previous 0.8.0 or 0.9.0 CLI and optionally the new one");
 const previous = resolve(process.argv[2]);
 const current = resolve(process.argv[3] || "target/debug/rowbin");
 const home = mkdtempSync(join(realpathSync(tmpdir()), "rb-upgrade-"));
@@ -24,6 +24,9 @@ const env = { HOME: home, ROWBIN_HOME: home, TMPDIR: home, PATH: "/usr/bin:/bin"
 const root = join(home, "folder");
 mkdirSync(root);
 const note = join(root, "report.md");
+const large = join(root, "history.txt");
+const original = "A repeated line in a large document.\n".repeat(8192);
+writeFileSync(large, original);
 const table = join(root, "sales.csv");
 writeFileSync(note, "Original");
 writeFileSync(table, "Group,Amount\nNorth,7\nSouth,3\n");
@@ -52,8 +55,15 @@ async function broker<T>(
   }
 }
 try {
-  const state = await broker(previous, 8, async (run, call) => {
-    assert.equal(run("health").version, "0.8.0");
+  const old = execFileSync(previous, ["--version"], { env, encoding: "utf8" })
+    .trim()
+    .split(" ")
+    .at(-1);
+  assert(old === "0.8.0" || old === "0.9.0", "Expected the previous 0.8.0 or 0.9.0 CLI");
+  const state = await broker(previous, old === "0.8.0" ? 8 : 9, async (run, call) => {
+    assert.equal(run("health").version, old);
+    assert.equal(run("settings").versionHistoryLimit, undefined, "Expected a pre-upgrade CLI");
+    run("save", large);
     const { id: project } = run("project", "create", "Reports", "--root", root, "--wait");
     const g = await call({
       op: "shareSave",
@@ -95,12 +105,28 @@ try {
     };
     await call({ op: "setSettings", name: "workspaceFeatures", value: features });
     const pins = run("versions", "list", note);
-    return { project, g, chart, link, draft, pending, features, pins };
+    const legacy = run("versions", "list", large);
+    assert.equal(legacy.versions.length, 1);
+    return { project, g, chart, link, draft, pending, features, pins, legacy };
   });
-  const { project, g, chart, link, draft, pending, features, pins } = state;
+  const { project, g, chart, link, draft, pending, features, pins, legacy } = state;
   const dest = join(root, "moved.md");
-  const id = await broker(current, 9, async (run, call) => {
+  const { id, latest } = await broker(current, 9, async (run, call) => {
     assert.equal(run("health").version, "0.9.0");
+    assert.equal(run("settings").versionHistoryLimit, 30);
+    assert.deepEqual(run("versions", "list", large), legacy);
+    run("versions", "limit", "60");
+    const next = await call({
+      op: "edit",
+      path: large,
+      revision: legacy.versions[0].revision,
+      changes: [{ type: "appendText", value: "New version" }],
+    });
+    await call({ op: "save", path: large, revision: next.revision });
+    const mixed = run("versions", "list", large);
+    assert.equal(mixed.versions.length, 2);
+    assert.deepEqual(mixed.versions[1], legacy.versions[0]);
+    assert(mixed.usedBytes > legacy.usedBytes && mixed.usedBytes - legacy.usedBytes < 8192);
     assert.deepEqual(run("settings").workspaceFeatures, features);
     assert.equal(run("settings").copyOnAdd, false);
     assert.equal(run("chart", "show", chart.id).id, chart.id);
@@ -118,9 +144,19 @@ try {
     assert.deepEqual(run("versions", "list", note).versions, pins.versions);
     assert.equal(run("link", "--resolve", link).path, note);
     run("move", note, "--to", dest, "--revision", meta.revision);
-    return meta.fileId;
+    return { id: meta.fileId, latest: mixed.versions[0] };
   });
-  await broker(current, 9, async (run) => {
+  await broker(current, 9, async (run, call) => {
+    assert.equal(run("settings").versionHistoryLimit, 60);
+    for (const [version, expected] of [
+      [legacy.versions[0], original],
+      [latest, `${original}New version`],
+    ]) {
+      run("versions", "restore", large, version.id);
+      const restored = await call({ op: "open", path: large });
+      assert.equal(Buffer.from(restored.data, "base64").toString(), expected);
+    }
+    assert.equal(readFileSync(large, "utf8"), `${original}New version`);
     assert.equal(run("link", "--resolve", link).path, dest);
     assert.equal(run("status", dest).fileId, id);
     assert.equal(run("status", dest).revision, draft.revision);
@@ -131,7 +167,7 @@ try {
     assert.equal(readFileSync(dest, "utf8"), "Original");
   });
   console.log(
-    "0.8.0 → 0.9.0 passed. Draft, originals, versions, pin, proposal, link, project, chart, preferences and MCP grant survived upgrade, move and restart.",
+    `${old} → schema 9 passed. Legacy and chunked versions, draft, originals, pin, proposal, link, project, chart, preferences and MCP grant survived upgrade, move and restart.`,
   );
 } finally {
   rmSync(home, { recursive: true, force: true });

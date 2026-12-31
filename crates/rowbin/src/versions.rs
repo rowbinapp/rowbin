@@ -10,13 +10,61 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 mod compare;
+mod content;
+#[cfg(test)]
+mod storage_tests;
+use content::usage;
 
-pub const SCHEMA: i64 = 7;
-const COUNT: i64 = 30;
+pub const SCHEMA: i64 = 9;
+const DEFAULT_COUNT: i64 = 30;
 const BYTES: i64 = 2_000_000_000;
 
+fn validate_limit(value: &Value) -> Result<i64> {
+    value
+        .as_i64()
+        .filter(|n| (2..=1000).contains(n))
+        .context("Choose a whole number of versions from 2 to 1,000")
+}
+
+// Saves and restores already hold the profile lock. Read through the same
+// connection so the advertised and enforced limits come from one policy.
+pub fn limit(db: &Connection) -> Result<i64> {
+    let value: Option<String> = db
+        .query_row(
+            "SELECT value FROM settings WHERE name='versionHistoryLimit'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match value {
+        Some(value) => validate_limit(&serde_json::from_str(&value)?),
+        None => Ok(DEFAULT_COUNT),
+    }
+}
+
+pub fn set_limit(db: &Connection, request: &Value) -> Result<Value> {
+    let count = validate_limit(&request["value"])?;
+    let previous = limit(db)?;
+    if let Some(expected) = request.get("previous") {
+        ensure!(
+            expected == previous,
+            "Version history settings changed. Reopen Settings and try again."
+        );
+    }
+    db.execute(
+        "INSERT OR REPLACE INTO settings(name,value) VALUES('versionHistoryLimit',?)",
+        [count.to_string()],
+    )?;
+    let mut result = json!({"limit":count,"previous":previous});
+    if count < previous {
+        result["warning"] =
+            json!("Older unprotected versions will be removed the next time each file is saved.");
+    }
+    Ok(result)
+}
+
 pub fn migrate(db: &Connection) -> Result<()> {
-    db.execute_batch(&format!(
+    db.execute_batch(
         "CREATE TABLE IF NOT EXISTS version_content(
             digest TEXT PRIMARY KEY, body BLOB NOT NULL);
         CREATE TABLE IF NOT EXISTS versions(
@@ -26,9 +74,10 @@ pub fn migrate(db: &Connection) -> Result<()> {
         CREATE INDEX IF NOT EXISTS versions_by_file ON versions(path,seq);
         CREATE INDEX IF NOT EXISTS versions_by_digest ON versions(digest);
         CREATE TABLE IF NOT EXISTS local_heads(
-            path TEXT PRIMARY KEY, id TEXT NOT NULL REFERENCES versions(id), base TEXT NOT NULL);
-        PRAGMA user_version={SCHEMA};",
-    ))?;
+            path TEXT PRIMARY KEY, id TEXT NOT NULL REFERENCES versions(id), base TEXT NOT NULL);",
+    )?;
+    content::migrate(db)?;
+    db.pragma_update(None, "user_version", SCHEMA)?;
     Ok(())
 }
 
@@ -42,9 +91,15 @@ pub fn head(db: &Connection, path: &Path) -> Result<Option<Head>> {
         [path.to_string_lossy()], |row| Ok(Head{id:row.get(0)?,base:row.get(1)?,digest:row.get(2)?})).optional()?)
 }
 pub fn bytes(db: &Connection, path: &Path, id: &str) -> Result<Vec<u8>> {
-    let (digest,body):(String,Vec<u8>)=db.query_row(
-        "SELECT v.digest,c.body FROM versions v JOIN version_content c USING(digest) WHERE v.path=? AND v.id=?",
-        params![path.to_string_lossy(),id],|row| Ok((row.get(0)?,row.get(1)?))).optional()?.context("Version not found for this document")?;
+    let digest: String = db
+        .query_row(
+            "SELECT digest FROM versions WHERE path=? AND id=?",
+            params![path.to_string_lossy(), id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .context("Version not found for this document")?;
+    let body = content::read(db, &digest)?;
     ensure!(hash(&body) == digest, "Stored version is damaged");
     Ok(body)
 }
@@ -59,6 +114,7 @@ pub fn record(
 ) -> Result<String> {
     let path = path.to_string_lossy();
     let digest = hash(body);
+    content::put(db, &digest, body)?;
     let previous: Option<(String, String)> = db
         .query_row(
             "SELECT id,digest FROM versions WHERE path=? ORDER BY seq DESC LIMIT 1",
@@ -72,10 +128,6 @@ pub fn record(
     {
         return Ok(id);
     }
-    db.execute(
-        "INSERT OR IGNORE INTO version_content(digest,body) VALUES(?,?)",
-        params![digest, body],
-    )?;
     let id = uid();
     db.execute(
         "INSERT INTO versions(id,path,digest,created,origin,description) VALUES(?,?,?,?,?,?)",
@@ -100,45 +152,50 @@ pub fn release(db: &Connection, path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn usage(db: &Connection) -> Result<i64> {
-    Ok(db.query_row(
-        "SELECT coalesce(sum(length(body)),0) FROM version_content",
-        [],
-        |r| r.get(0),
-    )?)
+pub fn prune(db: &Connection, path: &Path) -> Result<()> {
+    trim(db, path, limit(db)?, BYTES)
 }
 
-pub fn prune(db: &Connection, path: &Path) -> Result<()> {
-    trim(db, path, COUNT, BYTES)
+// An overwrite backs up the old bytes in a separate transaction. Only
+// enforce a reduced history depth once the actual save can commit.
+pub fn reserve_backup(db: &Connection, path: &Path) -> Result<()> {
+    enforce_budget(db, path, BYTES)
 }
+
+const ELIGIBLE: &str = "pinned=0 AND id NOT IN (SELECT id FROM local_heads)
+    AND seq NOT IN (SELECT max(v.seq) FROM versions v JOIN local_heads h
+        ON v.path=h.path AND v.digest=h.base GROUP BY v.path)
+    AND seq NOT IN (SELECT max(v.seq) FROM versions v JOIN drafts d
+        ON v.path=d.path AND v.digest=d.base GROUP BY v.path)";
 
 fn trim(db: &Connection, path: &Path, count: i64, max_bytes: i64) -> Result<()> {
-    // Always protect the input and output of this save while pruning. A failed
-    // storage reservation aborts the transaction before the file is touched.
-    let path = path.to_string_lossy();
-    let eligible="pinned=0 AND id NOT IN (SELECT id FROM local_heads)
-        AND seq NOT IN (SELECT max(v.seq) FROM versions v JOIN local_heads h ON v.path=h.path AND v.digest=h.base GROUP BY v.path)
-        AND seq NOT IN (SELECT max(v.seq) FROM versions v JOIN drafts d ON v.path=d.path AND v.digest=d.base GROUP BY v.path)";
     db.execute(
         &format!(
-            "DELETE FROM versions WHERE path=?1 AND {eligible} AND seq NOT IN
-        (SELECT seq FROM versions WHERE path=?1 ORDER BY seq DESC LIMIT ?2)"
+            "DELETE FROM versions WHERE path=?1 AND {ELIGIBLE} AND seq NOT IN
+             (SELECT seq FROM versions WHERE path=?1 ORDER BY seq DESC LIMIT ?2)"
         ),
-        params![path, count],
+        params![path.to_string_lossy(), count],
     )?;
-    db.execute("DELETE FROM version_content WHERE NOT EXISTS (SELECT 1 FROM versions WHERE versions.digest=version_content.digest)",[])?;
-    let mut size = usage(db)?;
-    while size > max_bytes {
-        let candidate:Option<(i64,String,i64)>=db.query_row(&format!(
-            "SELECT seq,digest,length(body) FROM versions JOIN version_content USING(digest)
-             WHERE {eligible} AND seq NOT IN(SELECT seq FROM versions WHERE path=? ORDER BY seq DESC LIMIT 2)
-             ORDER BY seq LIMIT 1"),[&path],|r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
-        let (seq, digest, bytes) =
-            candidate.context("Version storage is full. Unpin older versions or export a copy.")?;
-        db.execute("DELETE FROM versions WHERE seq=?", [seq])?;
-        if db.execute("DELETE FROM version_content WHERE digest=?1 AND NOT EXISTS(SELECT 1 FROM versions WHERE digest=?1)",[digest])?>0 {
-            size-=bytes;
-        }
+    enforce_budget(db, path, max_bytes)
+}
+
+fn enforce_budget(db: &Connection, path: &Path, max_bytes: i64) -> Result<()> {
+    // Always protect the input and output of this save while pruning. A failed
+    // storage reservation aborts the transaction before the file is touched.
+    if usage(db)? <= max_bytes {
+        return Ok(());
+    }
+    let mut evict = db.prepare(&format!(
+        "DELETE FROM versions WHERE seq=(
+            SELECT seq FROM versions WHERE {ELIGIBLE} AND seq NOT IN
+                (SELECT seq FROM versions WHERE path=? ORDER BY seq DESC LIMIT 2)
+            ORDER BY seq LIMIT 1)"
+    ))?;
+    while usage(db)? > max_bytes {
+        ensure!(
+            evict.execute([path.to_string_lossy()])? == 1,
+            "Version storage is full. Unpin older versions or export a copy."
+        );
     }
     Ok(())
 }
@@ -146,7 +203,7 @@ fn trim(db: &Connection, path: &Path, count: i64, max_bytes: i64) -> Result<()> 
 pub fn list(db: &Connection, path: &Path) -> Result<Value> {
     let active = head(db, path)?.map(|h| h.id);
     let mut q = db.prepare(
-        "SELECT id,digest,created,origin,description,pinned,length(body)
+        "SELECT id,digest,created,origin,description,pinned,coalesce(raw_size,length(body))
           FROM versions JOIN version_content USING(digest) WHERE path=? ORDER BY seq DESC",
     )?;
     let versions=q.query_map([path.to_string_lossy()],|r|Ok(json!({
@@ -155,7 +212,7 @@ pub fn list(db: &Connection, path: &Path) -> Result<Value> {
         "description":r.get::<_,String>(4)?,"pinned":r.get::<_,bool>(5)?,"size":r.get::<_,i64>(6)?
     })))?.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(
-        json!({"versions":versions,"active":active,"usedBytes":usage(db)?,"limitBytes":BYTES,"limit":COUNT}),
+        json!({"versions":versions,"active":active,"usedBytes":usage(db)?,"limitBytes":BYTES,"limit":limit(db)?}),
     )
 }
 
@@ -171,7 +228,6 @@ pub fn pin(db: &Connection, path: &Path, p: &Value) -> Result<Value> {
         )? == 1,
         "Version not found for this document"
     );
-    prune(db, path)?;
     Ok(json!({"id":id,"pinned":pinned}))
 }
 
@@ -285,24 +341,26 @@ mod tests {
     }
 
     #[test]
-    fn future_profiles_are_left_untouched() -> Result<()> {
+    fn unsupported_profiles_are_left_untouched() -> Result<()> {
         let root = tempfile::tempdir()?;
         let file = root.path().join("workspace.sqlite3");
         let db = Connection::open(&file)?;
-        db.execute_batch("PRAGMA user_version=99;")?;
-        assert!(Store::start(root.path()).is_err());
-        assert_eq!(
-            db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?,
-            99
-        );
-        assert_eq!(
-            db.query_row(
-                "SELECT count(*) FROM sqlite_schema WHERE type='table'",
-                [],
-                |row| row.get::<_, i64>(0)
-            )?,
-            0
-        );
+        for schema in [8, 99] {
+            db.pragma_update(None, "user_version", schema)?;
+            assert!(Store::start(root.path()).is_err());
+            assert_eq!(
+                db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?,
+                schema
+            );
+            assert_eq!(
+                db.query_row(
+                    "SELECT count(*) FROM sqlite_schema WHERE type='table'",
+                    [],
+                    |row| row.get::<_, i64>(0)
+                )?,
+                0
+            );
+        }
         Ok(())
     }
     #[test]

@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { rpc } from "./bridge";
 import { cli, workspace } from "./service";
 
 test("version history compares, pins and restores a local copy for every editable format", async () => {
@@ -42,6 +44,107 @@ test("version history compares, pins and restores a local copy for every editabl
     expect(readFileSync(file)).toEqual(published);
   }
 }, 60000);
+
+test("profile history limits take effect per file on save and protect pins", async () => {
+  await using w = await workspace();
+  const first = w.file("First.txt", "Start");
+  const second = w.file("Second.txt", "Start");
+  const list = (path: string) => w.run("versions", "list", path);
+  const change = async (path: string, value: string) => {
+    const revision = await rpc(w.home, { op: "diskRevision", path });
+    const draft = await rpc(w.home, {
+      op: "edit",
+      path,
+      revision,
+      changes: [{ type: "appendText", value }],
+    });
+    await rpc(w.home, { op: "save", path, revision: draft.revision });
+  };
+  expect((await w.run("settings")).versionHistoryLimit).toBe(30);
+  expect(await list(first)).toMatchObject({ limit: 30, limitBytes: 2_000_000_000, usedBytes: 0 });
+  for (const value of [0, 1, 2.5, 1001, "30", null]) {
+    await expect(
+      rpc(w.home, { op: "setSettings", name: "versionHistoryLimit", value }),
+    ).rejects.toThrow("whole number");
+  }
+  await expect(w.run("versions", "limit", "1")).rejects.toThrow("whole number");
+  expect(await w.run("versions", "limit", "1000")).toEqual({ limit: 1000, previous: 30 });
+  for (let i = 0; i < 32; i++) await change(first, String(i));
+  for (let i = 0; i < 4; i++) await change(second, String(i));
+  const before = (await list(first)).versions;
+  expect(before).toHaveLength(33);
+  const reduced = await w.run("versions", "limit", "2");
+  expect(reduced).toMatchObject({ limit: 2, previous: 1000 });
+  expect(reduced.warning).toContain("next time");
+  await expect(
+    rpc(w.home, { op: "setSettings", name: "versionHistoryLimit", previous: 1000, value: 50 }),
+  ).rejects.toThrow("changed");
+  await w.restart();
+  expect((await w.run("settings")).versionHistoryLimit).toBe(2);
+  expect((await list(first)).versions).toEqual(before);
+  const original = before.at(-1).id;
+  await w.run("versions", "pin", first, original);
+  await w.run("versions", "unpin", first, original);
+  expect((await list(first)).versions).toEqual(before);
+  await w.run("versions", "pin", first, original);
+  await change(first, "!");
+  const trimmed = await list(first);
+  expect(trimmed.limit).toBe(2);
+  expect(trimmed.versions).toHaveLength(3);
+  expect(trimmed.versions[2]).toMatchObject({ id: original, pinned: true });
+  expect((await list(second)).versions).toHaveLength(5);
+  await change(second, "!");
+  expect((await list(second)).versions).toHaveLength(2);
+  await w.run("versions", "restore", first, original);
+  expect((await w.run("inspect", first)).sections[0].text).toBe("Start");
+}, 30000);
+
+test("chunked Office history preserves exact archive bytes even when the visible diff is empty", async () => {
+  await using w = await workspace();
+  for (const ext of ["docx", "xlsx"]) {
+    const template = join(w.home, `Blank.${ext}`);
+    await w.run("new", template);
+    const parts = unzipSync(readFileSync(template));
+    const numbers = Array.from({ length: 60000 }, (_, i) => String(i)).join(" ");
+    parts["customXml/item1.xml"] = strToU8(`<data>${numbers}</data>`);
+    const before = Buffer.from(zipSync(parts));
+    expect(before.length).toBeGreaterThan(65536);
+    const path = join(w.home, `Full.${ext}`);
+    writeFileSync(path, before);
+    const part = ext === "docx" ? "word/document.xml" : "xl/worksheets/sheet1.xml";
+    const xml = strFromU8(parts[part]);
+    parts[part] = strToU8(
+      ext === "docx"
+        ? xml.replace('w:top="1440"', 'w:top="2880"')
+        : xml.replace(
+            "<sheetData/>",
+            '<cols><col min="1" max="1" width="25" customWidth="1"/></cols><sheetData/>',
+          ),
+    );
+    expect(strFromU8(parts[part])).not.toBe(xml);
+    const after = Buffer.from(zipSync(parts));
+    const revision = await rpc(w.home, { op: "diskRevision", path });
+    const draft = await rpc(w.home, {
+      op: "draft",
+      path,
+      revision,
+      base: revision,
+      data: after.toString("base64"),
+    });
+    await rpc(w.home, { op: "save", path, revision: draft.revision });
+    const { versions } = await w.run("versions", "list", path);
+    expect(versions[1].size).toBe(before.length);
+    expect(versions[0].size).toBe(after.length);
+    const diff = await w.run("versions", "diff", path, versions[1].id, versions[0].id);
+    expect(diff).toMatchObject({ total: 0, identical: false });
+    await w.restart();
+    await w.run("versions", "restore", path, versions[1].id);
+    const copy = join(w.home, `Copy.${ext}`);
+    await w.run("export", path, "--to", copy);
+    expect(readFileSync(copy)).toEqual(before);
+    expect(readFileSync(path)).toEqual(after);
+  }
+}, 30000);
 
 test("proposal copy never overwrites and a changed original blocks replacement", async () => {
   await using w = await workspace();

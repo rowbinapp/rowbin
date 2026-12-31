@@ -297,9 +297,9 @@ export default function VersionHistory({ wb, doc }: { wb: Workbench; doc: Sessio
             />
           </div>
           <p className="version-policy">
-            Rowbin keeps up to {history.limit} recent versions per file within the shared storage
-            limit. Pin a version to keep it. Restoring keeps your current work and leaves the
-            original unchanged.
+            Each save keeps up to {history.limit} recent versions per file within the shared storage
+            limit. Change this in Settings → Features. Pin a version to keep it. Restoring preserves
+            your current work and leaves the original unchanged.
           </p>
         </>
       ) : history ? (

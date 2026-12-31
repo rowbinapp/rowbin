@@ -9,6 +9,7 @@ license.workspace = true
 anyhow.workspace = true
 resvg = { version = "0.50", default-features = false, features = ["text", "system-fonts"] }
 similar = { version = "=2.7.0", default-features = false }
+fastcdc = { version = "5.0.0", default-features = false }
 flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["png"] }
 pdfium-render = { version = "=0.9.8", default-features = false, features = ["pdfium_8179", "image_025", "thread_safe"] }

@@ -33,6 +33,9 @@ export function WorkspaceSetup({
 }) {
   const [draft, edit] = useState(wb.workspace);
   const [copy, setCopy] = useState(!!wb.settings?.copyOnAdd);
+  const savedLimit = wb.settings?.versionHistoryLimit ?? 30;
+  const [limit, setLimit] = useState<string>();
+  const count = Number(limit ?? savedLimit);
   const [busy, wait] = useState(false);
   const [error, fail] = useState("");
   const [notice, explain] = useState("");
@@ -55,6 +58,7 @@ export function WorkspaceSetup({
     wait(true);
     fail("");
     try {
+      if (!onboarding && count !== savedLimit) await wb.saveVersionHistoryLimit(count, savedLimit);
       if (!onboarding && copy !== !!wb.settings?.copyOnAdd) await wb.saveCopyOnAdd(copy);
       await wb.saveFeatures(value, next);
       if (!onboarding && wb.preferences === "features") wb.configure();
@@ -145,9 +149,35 @@ export function WorkspaceSetup({
         <>
           <h3>Features</h3>
           <p>
-            Choose which tools to show. Hiding a tool keeps your saved work and access permissions
-            intact.
+            Set local history and choose which tools to show. Hiding a tool preserves your work and
+            permissions.
           </p>
+          <label className="history-limit">
+            <span>
+              <strong>Version history</strong>
+              <small id="history-limit-hint">
+                Keep 2–1,000 versions per file. All files share 2 GB.
+              </small>
+              {count >= 2 && count < savedLimit && (
+                <small className="history-warning" role="status">
+                  Each file’s next save will remove older versions beyond this limit. Pins and
+                  recovery data stay protected.
+                </small>
+              )}
+            </span>
+            <input
+              type="number"
+              aria-label="Versions per file"
+              aria-describedby="history-limit-hint"
+              min={2}
+              max={1000}
+              step={1}
+              required
+              disabled={busy}
+              value={limit ?? savedLimit}
+              onChange={(e) => setLimit(e.target.value)}
+            />
+          </label>
           <label className="rb-row">
             Work format
             <select

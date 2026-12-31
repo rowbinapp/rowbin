@@ -253,6 +253,7 @@ pub async fn manage(db: &Store, op: &str, p: &Value) -> Result<Value> {
                 result["templates"] = crate::templates::all(db)?;
                 result["workspaceFeatures"] = db.setting("workspaceFeatures")?;
                 result["copyOnAdd"] = json!(db.setting("copyOnAdd")? == true);
+                result["versionHistoryLimit"] = json!(crate::versions::limit(&*db.db()?)?);
                 result["ocrLanguages"] = json!(crate::pdf::packs::default_languages(db)?);
             }
             return Ok(result);
@@ -287,6 +288,9 @@ pub async fn manage(db: &Store, op: &str, p: &Value) -> Result<Value> {
         }
         "setSettings" => {
             let key = required(p, "name")?;
+            if key == "versionHistoryLimit" {
+                return crate::versions::set_limit(&*db.db()?, p);
+            }
             if key == "copyOnAdd" {
                 ensure!(
                     p["value"].is_boolean(),

@@ -353,6 +353,31 @@ local reference to an outside file, `--copy` uses the only project root, and
 `--copy-to FOLDER` selects one of several roots. `project links PROJECT`
 returns the IDs for `project unlink PROJECT FILE_ID`.
 
+### Manage local version history
+
+Open **Version history** next to Save to compare, pin or restore a saved
+version. Restore creates a local version and leaves the original on disk.
+The default is 30 recent versions per file. Choose a whole number from 2
+to 1,000 in **Settings → Features → Version history** or set it for this
+profile from the command line.
+
+```sh
+./release/rowbin versions list Reports/Quarterly.csv
+./release/rowbin versions limit 60
+```
+
+Reducing the limit trims older versions on each file’s next save. Pins,
+active local versions and the bases of ongoing work stay protected. All
+files share a 2 GB budget. The oldest unprotected versions can expire sooner
+if space runs low. If protected history fills the budget, unpin versions
+you no longer need or export a copy.
+
+New saves share unchanged chunks and compress them when that saves space.
+Each version can be restored independently, including formatting and other
+changes that a text comparison may miss. The history meter counts stored
+content and chunk references. Drafts, database indexes and reusable free
+pages can make the workspace larger.
+
 <details>
 <summary>Analyze Parquet and export a full query result</summary>
 
@@ -557,17 +582,22 @@ Timings vary with column count, data types, hardware and cache state.
 
 ### Upgrade notes
 
-Rowbin 0.9.0 uses workspace protocol 9 and database schema 7. Quit older
-windows and MCP servers and allow five idle minutes for the old service to
-exit. Back up the entire closed profile before upgrading. Update the desktop
+This build keeps workspace protocol 9 and upgrades the database from
+schema 7 to 9. It leaves existing snapshots in place until they expire.
+Development profiles with schema 8 require a build that supports change sets.
+
+Quit older windows and MCP servers. Allow five idle minutes for the old
+service to exit. Back up the closed profile before upgrading. Update the desktop
 app, CLI and MCP server together. The first launch migrates the workspace
-in place. Existing grants keep their permissions. To roll back, restore
-your pre-upgrade backup in a separate profile with the old binaries.
+in place. Existing grants keep their permissions. Older binaries cannot
+open an upgraded profile. To roll back, restore your pre-upgrade backup
+in a separate profile with the old binaries.
 
 To test the migration on macOS, build the CLI and run
-`bun scripts/desktop/verify-upgrade.ts /path/to/0.8.0/rowbin [path-to-new-rowbin]`.
-It populates and upgrades a temporary profile, moves a document and verifies
-the recovered workspace after restart.
+`bun scripts/desktop/verify-upgrade.ts /path/to/previous/rowbin [path-to-new-rowbin]`.
+Use the 0.8.0 or pre-migration 0.9.0 CLI as the previous build. This test
+upgrades a temporary profile, moves a document and restores both old and
+new versions after restart.
 
 ### Contributing
 
@@ -575,6 +605,12 @@ To report a problem, include the file type, operating system and version, steps 
 and expected result. Use a small synthetic file and remove private paths or
 credentials. For code changes, add a regression test and run `bun run quality`
 and `bun run test`. For UI changes, also run `bun run test:e2e`.
+
+To compare history storage and timings on macOS, build the release CLI with
+`cargo build --release --locked -p rowbin` and run
+`bun scripts/desktop/benchmark-versions.ts /path/to/previous/0.9.0/rowbin`.
+It creates 30 versions of a 10 MiB text file with single-byte edits, then
+restores ten versions. Each build uses its own temporary profile.
 
 ### Packaging Linux and Windows
 

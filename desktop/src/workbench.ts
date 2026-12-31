@@ -70,10 +70,27 @@ export class Workbench {
     return this.workspace.tools;
   }
   private featureRevision = 0;
+  private historyLimitRevision = 0;
   async saveCopyOnAdd(value: boolean) {
     const saved = await rpc<boolean>("setSettings", { name: "copyOnAdd", value });
     if (this.settings) this.settings = { ...this.settings, copyOnAdd: saved };
     this.notify();
+  }
+  async saveVersionHistoryLimit(value: number, previous: number) {
+    try {
+      const { limit } = await rpc<{ limit: number }>("setSettings", {
+        name: "versionHistoryLimit",
+        value,
+        previous,
+      });
+      this.historyLimitRevision++;
+      if (this.settings) this.settings = { ...this.settings, versionHistoryLimit: limit };
+      this.notify();
+    } catch (e) {
+      // The local CLI can change the limit while Settings is open.
+      await this.setup().catch(this.report);
+      throw e;
+    }
   }
   async saveOcrLanguages(value: string | null) {
     const saved = await rpc<string>("setSettings", { name: "ocrLanguages", value });
@@ -263,6 +280,7 @@ export class Workbench {
     });
   setup = async () => {
     const revision = this.featureRevision;
+    const historyRevision = this.historyLimitRevision;
     const [recent, settings] = await Promise.all([
       rpc<FileItem[]>("recent"),
       rpc<Settings>("settings"),
@@ -270,6 +288,8 @@ export class Workbench {
     this.recent = recent;
     if (revision !== this.featureRevision && this.settings)
       settings.workspaceFeatures = this.settings.workspaceFeatures;
+    if (historyRevision !== this.historyLimitRevision && this.settings)
+      settings.versionHistoryLimit = this.settings.versionHistoryLimit;
     this.settings = settings;
     this.notify();
   };
