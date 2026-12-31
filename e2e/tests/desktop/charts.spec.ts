@@ -1,10 +1,20 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Page } from "@playwright/test";
 import { expect, expectDesktopAccessibility, test } from "../../fixtures/desktop";
 import { localModel } from "./model";
 
 const sales =
   "Team,Revenue,Cost\nGrowth,18400,3200\nEnterprise,26700,5100\nMarketplace,14200,2800\nPartners,12800,3700\nEnterprise,9200,1100\n";
+
+async function closeSavedChart(page: Page) {
+  const saved = page.getByRole("dialog", { name: "Saved chart" });
+  // The version can render while the inbox is refreshing and Escape is still disabled.
+  await expect(saved.getByRole("button", { name: "Done", exact: true })).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(saved).toHaveCount(0);
+}
+
 test("contextual charts save verified results, preview refreshed data and export offline", async ({
   page,
   desktop,
@@ -41,7 +51,7 @@ test("contextual charts save verified results, preview refreshed data and export
   await saved.getByRole("button", { name: "Export PNG" }).click();
   await expect(saved).toContainText("Exported");
   expect(readFileSync(desktop.saveTo).toString("ascii", 1, 4)).toBe("PNG");
-  await page.keyboard.press("Escape");
+  await closeSavedChart(page);
   desktop.file("Sales.csv", `${sales}Growth,40000,9000\n`);
   await page.keyboard.press("Meta+j");
   await browse.click();
@@ -58,7 +68,7 @@ test("contextual charts save verified results, preview refreshed data and export
   await saved.getByRole("button", { name: "Use refreshed data" }).click();
   await expect(saved).toContainText("Version 2");
   expect(desktop.run("chart", "show", entry.id).data.series[0].values[0]).toBe(58400);
-  await page.keyboard.press("Escape");
+  await closeSavedChart(page);
   await page.getByRole("button", { name: "Home", exact: true }).click();
   const shortcut = page.getByRole("button", { name: "Chart library", exact: true });
   await shortcut.click();
@@ -379,7 +389,7 @@ test("Create chart honors the current register filters, persists them and return
   await expect(dialog).toContainText("Monthly reports");
   await dialog.getByRole("button", { name: "Save chart" }).click();
   await expect(dialog).toContainText("Version 1");
-  await page.keyboard.press("Escape");
+  await closeSavedChart(page);
   await page.keyboard.press("Meta+j");
   await page.getByRole("button", { name: "Chart library", exact: true }).click();
   await expect(dialog.getByRole("button", { name: /^Open / })).toBeVisible();
