@@ -1,0 +1,53 @@
+{
+  "names": {
+    "codex": "Codex",
+    "claude": "Claude Code",
+    "claude-desktop": "Claude Desktop",
+    "grok": "Grok",
+    "antigravity": "Antigravity",
+    "opencode": "OpenCode",
+    "pi": "Pi",
+    "vscode": "VS Code",
+    "cursor": "Cursor",
+    "gemini": "Gemini CLI",
+    "kimi": "Kimi Code",
+    "hermes": "Hermes",
+    "zed": "Zed",
+    "windsurf": "Windsurf",
+    "custom": "Other MCP client"
+  },
+  "restart": {
+    "codex": "Start a new Codex session. Restart the desktop app if needed.",
+    "claude": "Start a new Claude Code session and check /mcp.",
+    "claude-desktop": "Quit Claude Desktop completely, reopen it and start a new chat.",
+    "grok": "Start a new Grok CLI session.",
+    "antigravity": "Refresh MCP Servers in Antigravity or start a new agy session.",
+    "opencode": "Restart OpenCode and check /mcp.",
+    "pi": "Run /reload in Pi and check /mcp.",
+    "cursor": "Refresh MCP tools in Cursor settings.",
+    "vscode": "Restart the server from MCP: List Servers in the Command Palette.",
+    "gemini": "Start a new Gemini CLI session and check /mcp.",
+    "kimi": "Start a new Kimi Code session.",
+    "hermes": "Restart Hermes to load the server.",
+    "zed": "Reopen the agent panel in Zed.",
+    "windsurf": "Refresh MCP servers in Windsurf.",
+    "custom": "Restart the client to refresh its tools."
+  },
+  "permissions": {
+    "read": "Read, search, SQL and OCR",
+    "history": "View history",
+    "propose": "Propose edits",
+    "edit": "Edit and keep versions",
+    "create": "Create files and folders",
+    "export": "Export and copy",
+    "replace": "Replace originals",
+    "move": "Move and rename files",
+    "trash": "Move files to Trash",
+    "restore": "Restore and pin versions",
+    "inference": "Use AI and enrichment",
+    "projectRead": "Read project data",
+    "projectWrite": "Change records and layouts",
+    "commands": "Run selected commands",
+    "servers": "Use selected MCP servers"
+  }
+}

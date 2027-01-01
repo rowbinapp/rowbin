@@ -3,41 +3,55 @@ use crate::{providers, store};
 use std::{env, fs, path::PathBuf, process::Output, time::Duration};
 
 fn config(g: &Value) -> Result<Value> {
-    let command = env::current_exe()?;
-    #[cfg(unix)]
-    let mut command = command;
+    let appimage = if cfg!(target_os = "linux") {
+        env::var_os("APPIMAGE").map(PathBuf::from)
+    } else {
+        None
+    };
+    if let Some(app) = &appimage {
+        ensure!(app.is_absolute() && app.is_file(), "Missing AppImage");
+    }
+    let profile = (g["pinnedProfile"] == true)
+        .then(rowbin_transport::home)
+        .transpose()?;
+    Ok(stdio_config(
+        required(g, "id")?,
+        &env::current_exe()?,
+        appimage.as_deref(),
+        profile.as_deref(),
+        cfg!(windows),
+    ))
+}
+
+// Keep each argument separate. The client launches the server without a shell.
+fn stdio_config(
+    id: &str,
+    executable: &Path,
+    appimage: Option<&Path>,
+    profile: Option<&Path>,
+    windows: bool,
+) -> Value {
+    let mut command = appimage.unwrap_or(executable);
     let mut args = Vec::new();
-    #[cfg(target_os = "linux")]
-    if let Some(app) = env::var_os("APPIMAGE") {
-        command = PathBuf::from(app);
-        ensure!(
-            command.is_absolute() && command.is_file(),
-            "Missing AppImage"
-        );
+    if appimage.is_some() {
         args.push(json!("--cli"));
     }
-    args.extend([
-        json!("mcp"),
-        json!("serve"),
-        json!("--share"),
-        g["id"].clone(),
-    ]);
+    args.extend([json!("mcp"), json!("serve"), json!("--share"), json!(id)]);
     // Clients launched independently of the app don't inherit its custom profile.
-    if g["pinnedProfile"] == true {
-        let home = rowbin_transport::home()?;
-        #[cfg(unix)]
-        {
+    if let Some(home) = profile {
+        if windows {
+            args.extend([json!("--profile"), json!(home)]);
+        } else {
             args.insert(0, json!(command));
             args.insert(0, json!(format!("ROWBIN_HOME={}", home.display())));
-            command = PathBuf::from("/usr/bin/env");
+            command = Path::new("/usr/bin/env");
         }
-        #[cfg(windows)]
-        args.extend([json!("--profile"), json!(home)]);
     }
-    Ok(json!({"command":command, "args":args}))
+    json!({"command":command, "args":args})
 }
 pub(super) fn describe(mut g: Value) -> Result<Value> {
     g["config"] = config(&g)?;
+    g["instructions"] = manual::instructions(&g, &g["config"])?;
     Ok(g)
 }
 
@@ -140,6 +154,7 @@ impl ClientFile {
             "claude-desktop" => {
                 home.join("Library/Application Support/Claude/claude_desktop_config.json")
             }
+            "cursor" => home.join(".cursor/mcp.json"),
             "antigravity" => home.join(".gemini/config/mcp_config.json"),
             "pi" => home.join(".pi/agent/mcp.json"),
             "grok" => home.join(".grok/config.toml"),
@@ -163,7 +178,9 @@ impl ClientFile {
             _ => bail!("Use manual setup for this agent"),
         };
         ensure!(
-            path.is_absolute() && !path.is_symlink(),
+            path.is_absolute()
+                && !path.is_symlink()
+                && !path.parent().is_some_and(Path::is_symlink),
             "Use manual setup for linked configuration files."
         );
         let (revision, data) = if path.try_exists()? {
@@ -215,7 +232,7 @@ impl ClientFile {
             compare(item["command"] == cfg["command"] && item["args"] == cfg["args"])
         }
     }
-    // Claude Desktop and standalone Antigravity accept mcpServers JSON.
+    // Claude Desktop, Cursor and standalone Antigravity accept mcpServers JSON.
     // OpenCode has no remove command. Only drop a matching Rowbin entry.
     fn update(mut self, g: &Value, add: bool) -> Result<()> {
         let cfg = config(g)?;
@@ -228,7 +245,7 @@ impl ClientFile {
         );
         if add {
             ensure!(
-                matches!(client, "claude-desktop" | "antigravity"),
+                matches!(client, "claude-desktop" | "cursor" | "antigravity"),
                 "Use the client CLI"
             );
             if self.data.get("mcpServers").is_none() {
@@ -262,7 +279,7 @@ impl ClientFile {
     }
 }
 fn use_file(db: &Store, client: &str, add: bool) -> bool {
-    client == "claude-desktop"
+    matches!(client, "claude-desktop" | "cursor")
         || (client == "antigravity" && discovery::executable(db, client).is_err())
         || (client == "opencode" && !add)
 }
@@ -312,4 +329,44 @@ pub(super) async fn remove(db: &Store, g: &Value) -> Result<Value> {
     .await
     .unwrap_or(false);
     Ok(json!({"revoked":true,"removed":removed}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_launcher_uses_a_grant_and_keeps_paths_intact() {
+        let exe = Path::new("/My Apps/Rowbin.app/Contents/MacOS/rowbin");
+        assert_eq!(
+            stdio_config("grant", exe, None, None, false),
+            json!({"command":exe, "args":["mcp","serve","--share","grant"]})
+        );
+        let windows = Path::new(r"C:\Program Files\Rowbin\rowbin.exe");
+        let profile = Path::new(r"C:\Users\Other User\Rowbin");
+        assert_eq!(
+            stdio_config("grant", windows, None, Some(profile), true),
+            json!({"command":windows, "args":["mcp","serve","--share","grant","--profile",profile]})
+        );
+    }
+
+    #[test]
+    fn appimage_launcher_persists_the_image_instead_of_its_temporary_mount() {
+        let exe = Path::new("/tmp/.mount_xyz/usr/bin/rowbin");
+        let image = Path::new("/opt/My Apps/Rowbin.AppImage");
+        assert_eq!(
+            stdio_config("grant", exe, Some(image), None, false),
+            json!({"command":image, "args":["--cli","mcp","serve","--share","grant"]})
+        );
+        assert_eq!(
+            stdio_config(
+                "grant",
+                exe,
+                Some(image),
+                Some(Path::new("/my profile")),
+                false
+            ),
+            json!({"command":"/usr/bin/env", "args":["ROWBIN_HOME=/my profile",image,"--cli","mcp","serve","--share","grant"]})
+        );
+    }
 }

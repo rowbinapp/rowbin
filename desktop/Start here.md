@@ -55,6 +55,13 @@ rows to a new file. Large CSV and TSV files open in the same read-only viewer.
 
 ## Use an agent
 
+For Claude Code, open Terminal in the folder containing the portable CLI
+and run `./rowbin mcp install claude`. For Codex use `./rowbin mcp install codex`.
+Choose a folder such as `Examples` and review permissions before confirming.
+Start a fresh agent session. Use `./rowbin mcp clients` for other agents.
+
+### Connect in the app
+
 Choose **Connect an agent** after adding a file or creating a project.
 You can also choose **Not now** and return to **MCP access → Share folder**.
 Choose a dedicated folder, then select **Review access → Connect and verify**.

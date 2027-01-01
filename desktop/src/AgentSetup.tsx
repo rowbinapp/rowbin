@@ -16,7 +16,7 @@ import {
   SquareTerminal,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type Agent, type Client, instructions, names, restart } from "./agentClients";
+import { type Agent, type Client, names, restart } from "./agentClients";
 import { asError, chooseFolder, copyText, rpc } from "./bridge";
 import type { List, Share } from "./Connections";
 import { Permissions, type Scope, Summary } from "./Permissions";
@@ -82,7 +82,9 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 export function ManualSetup({ share, expanded = false }: { share: Share; expanded?: boolean }) {
-  const { guide, snippet } = instructions(share);
+  if (!share.instructions)
+    return <p>Restart Rowbin with the updated CLI to load manual setup instructions.</p>;
+  const { guide, snippet } = share.instructions;
   return (
     <details open={expanded} className="mcp-notes">
       <summary>Manual setup</summary>
@@ -167,8 +169,8 @@ export function AgentSetup({
     panel.current?.querySelector<HTMLElement>("h1,h3")?.focus({ preventScroll: true });
   }, [stage]);
   const selected = agents.filter((a) => chosen.includes(a.id));
-  const detected = agents.filter((a) => a.cli || a.desktop);
-  const others = agents.filter((a) => !a.cli && !a.desktop);
+  const detected = agents.filter((a) => a.cli || a.desktop || a.settings);
+  const others = agents.filter((a) => !a.cli && !a.desktop && !a.settings);
   const busy = Object.values(outcomes).includes("working");
   const duplicate = (id: Client, folder: string) =>
     id !== "custom" && list?.items.some((s) => s.client === id && s.root === folder);
@@ -201,9 +203,18 @@ export function AgentSetup({
       save({ error: asError(e) });
     }
   }
-  function option({ id, cli, desktop, automatic }: Agent) {
+  function option({ id, cli, desktop, settings, automatic }: Agent) {
     const used = duplicate(id, draft?.root ?? "");
-    const source = desktop && cli ? "Desktop + CLI" : desktop ? "Desktop" : cli ? "CLI" : "";
+    const source =
+      desktop && cli
+        ? "Desktop + CLI"
+        : desktop
+          ? "Desktop"
+          : cli
+            ? "CLI"
+            : settings
+              ? "User settings"
+              : "";
     return (
       <label key={id} className="agent-choice">
         <input

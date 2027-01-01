@@ -4,6 +4,32 @@ import { join } from "node:path";
 import { rpc } from "./bridge";
 import { workspace } from "./service";
 
+test("Cursor uses its user configuration and preserves other servers on removal", async () => {
+  await using w = await workspace();
+  const bin = join(w.home, ".local/bin");
+  mkdirSync(bin, { recursive: true });
+  symlinkSync("/usr/bin/false", join(bin, "cursor"));
+  mkdirSync(join(w.home, ".cursor"));
+  const path = join(w.home, ".cursor/mcp.json");
+  const initial = { preferences: { x: 3 }, mcpServers: { other: { url: "https://example.org" } } };
+  writeFileSync(path, JSON.stringify(initial));
+  const read = () => JSON.parse(readFileSync(path, "utf8"));
+  const clients = await rpc(w.home, { op: "shareClients" });
+  expect(clients.find((c: { id: string }) => c.id === "cursor").automatic).toBe(true);
+  const { registered, share } = await rpc(w.home, {
+    op: "shareConnect",
+    client: "cursor",
+    root: w.home,
+  });
+  expect(registered).toBe(true);
+  expect(read()).toEqual({
+    ...initial,
+    mcpServers: { ...initial.mcpServers, [share.name]: share.config },
+  });
+  expect((await rpc(w.home, { op: "shareRemove", id: share.id })).removed).toBe(true);
+  expect(read()).toEqual(initial);
+}, 15000);
+
 test("discover clients without launching them, preserve Desktop settings and refuse duplicates and changed entries", async () => {
   await using w = await workspace();
   const base = join(w.home, "Library/Application Support/Claude");
@@ -143,6 +169,19 @@ for (const [client, cmd] of Object.entries({
       expect(tools).toBeGreaterThan(10);
       expect((await rpc(w.home, { op: "shareVerify", id: share.id })).registered).toBe(true);
       expect((await rpc(w.home, { op: "shareRemove", id: share.id })).removed).toBe(true);
+      const install = () => w.run("mcp", "install", client, "--folder", w.home, "--yes");
+      const first = await install();
+      expect(first).toMatchObject({ status: "installed", verified: true, registered: true });
+      expect(await install()).toMatchObject({ status: "reused", name: first.name });
+      expect(await w.run("mcp", "verify", client)).toMatchObject({
+        verified: true,
+        name: first.name,
+      });
+      expect(await w.run("mcp", "uninstall", client, "--yes")).toMatchObject({
+        revoked: true,
+        removed: true,
+      });
+      expect(await w.run("mcp", "connections")).toEqual([]);
     },
     90000,
   );

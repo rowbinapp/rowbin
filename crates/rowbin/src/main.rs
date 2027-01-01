@@ -1,5 +1,6 @@
 mod changes_cli;
 mod chart_cli;
+mod mcp_setup;
 mod project_cli;
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand};
@@ -377,6 +378,7 @@ enum Cmd {
     },
     #[command(subcommand)]
     Providers(Providers),
+    /// Connect agents to Rowbin or use external MCP servers.
     #[command(subcommand)]
     Mcp(Mcp),
     /// Manage private, indexed document projects, pages, and registers.
@@ -488,6 +490,8 @@ enum Providers {
 }
 #[derive(Subcommand)]
 enum Mcp {
+    #[command(flatten)]
+    Setup(mcp_setup::Setup),
     /// Host the Rowbin MCP server over stdin/stdout, scoped to one root.
     Serve {
         #[arg(long, required_unless_present = "share", conflicts_with = "share")]
@@ -621,6 +625,10 @@ impl Cli {
                 return Ok(Value::Null);
             }
             Cmd::Project(command) => command.request()?,
+            Cmd::Mcp(Mcp::Setup(setup)) => {
+                ensure!(!self.stream && !self.detach, "MCP setup is synchronous. Use --json for structured output.");
+                return setup.run(self.json).await;
+            }
             Cmd::Mcp(Mcp::Serve {
                 root,
                 project,

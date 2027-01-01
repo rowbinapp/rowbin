@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, expectDesktopAccessibility, test } from "../../fixtures/desktop";
 import { localModel } from "./model";
 
@@ -86,6 +88,59 @@ test("set up, verify, customize and revoke a shared folder", async ({ page, desk
   await panel.getByRole("button", { name: "Revoke" }).click();
   await page.getByRole("button", { name: "Revoke", exact: true }).last().click();
   await expect(panel).toContainText("Access revoked");
+});
+
+test.describe("CLI connections in Desktop", () => {
+  test.use({ isolatedAgents: true });
+  test("a stale access panel cannot verify or revoke a revised connection", async ({
+    desktop,
+    page,
+  }) => {
+    desktop.run("mcp", "install", "custom", "--folder", desktop.home, "--yes");
+    await page.getByRole("button", { name: /Connect MCP client/ }).click();
+    const panel = page.getByRole("dialog");
+    await expect(panel).toContainText(desktop.home);
+    const { items } = await desktop.rpc<{ items: { id: string }[] }>({ op: "shareList" });
+    await desktop.rpc({ ...items[0], op: "shareSave", policy: { export: "deny" } });
+    await panel.getByRole("button", { name: "Verify" }).click();
+    await expect(panel.getByRole("alert")).toContainText("connection changed");
+    await panel.getByRole("button", { name: "Revoke" }).click();
+    await page.getByRole("button", { name: "Revoke", exact: true }).last().click();
+    await expect(panel.getByRole("alert")).toContainText("connection changed");
+    expect(desktop.run("mcp", "connections")).toHaveLength(1);
+  });
+
+  test("verify, restrict and revoke the same Cursor connection", async ({ desktop, page }) => {
+    const folder = join(desktop.home, "Sales reports");
+    const config = join(desktop.home, ".cursor/mcp.json");
+    mkdirSync(folder);
+    mkdirSync(join(desktop.home, ".cursor"));
+    writeFileSync(config, "{}");
+    const { name } = desktop.run("mcp", "install", "cursor", "--folder", folder, "--yes");
+    await page.getByRole("button", { name: /Connect MCP client/ }).click();
+    const panel = page.getByRole("dialog");
+    await expect(panel).toContainText(folder);
+    await expect(panel.getByText("Cursor", { exact: true })).toBeVisible();
+    await panel.getByRole("button", { name: "Verify" }).click();
+    await expect(panel.getByText("Verified", { exact: true })).toBeVisible();
+    await panel.getByRole("button", { name: "Permissions" }).click();
+    await panel.getByRole("combobox", { name: "Export and copy" }).selectOption("deny");
+    await panel.getByRole("button", { name: "Review access" }).click();
+    await panel.getByRole("button", { name: "Save changes" }).click();
+    await expect(panel).toContainText("Permissions saved");
+    const preview = desktop.run("mcp", "install", "cursor", "--folder", folder, "--print");
+    expect(preview).toMatchObject({ name, existing: true, policy: { export: "deny" } });
+    await panel.getByRole("button", { name: "Revoke" }).click();
+    await page.getByRole("button", { name: "Revoke", exact: true }).last().click();
+    await expect(panel).toContainText("Revoked and removed");
+    expect(desktop.run("mcp", "connections")).toEqual([]);
+    expect(JSON.parse(desktop.read(config)).mcpServers).toEqual({});
+    await panel.getByRole("button", { name: "Share folder" }).click();
+    await panel.getByRole("checkbox", { name: "Cursor", exact: true }).check();
+    await panel.getByRole("button", { name: "Choose folder" }).click();
+    await panel.getByRole("button", { name: "Review access" }).click();
+    await expect(panel).toContainText("Install for this user");
+  });
 });
 
 test("connection checks and inference tests are separate actions", async ({ desktop, page }) => {

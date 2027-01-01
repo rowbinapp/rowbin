@@ -81,7 +81,7 @@ jobs:
           test ! -e /usr/bin/rowbin
           "${image[0]}" --appimage-extract >/dev/null
           # AppRun sets up the bundled WebKit helper paths for the desktop.
-          xvfb-run -a dbus-run-session -- bun scripts/desktop/verify-release.ts squashfs-root/usr/bin/rowbin squashfs-root/AppRun
+          xvfb-run -a dbus-run-session -- bun scripts/desktop/verify-release.ts squashfs-root/usr/bin/rowbin squashfs-root/AppRun "${image[0]}"
           "${image[0]}" --cli --version
       - if: runner.os == 'Windows'
         name: Install and verify Windows MSI, setup EXE and portable ZIP

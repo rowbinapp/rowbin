@@ -46,9 +46,9 @@ impl Runtime {
     pub async fn dispatch(&self, body: Value) -> Result<Value> {
         let op = required(&body, "op")?.to_string();
         match op.as_str() {
-            "shareClients" | "shareConnect" | "shareCandidates" | "shareAddProject"
-            | "shareCall" | "shareCatalog" | "shareList" | "shareSave" | "shareRemove"
-            | "shareInstall" | "shareVerify" | "shareLog" | "shareTask" => {
+            "shareClients" | "sharePreview" | "shareConnect" | "shareCandidates"
+            | "shareAddProject" | "shareCall" | "shareCatalog" | "shareList" | "shareSave"
+            | "shareRemove" | "shareInstall" | "shareVerify" | "shareLog" | "shareTask" => {
                 crate::sharing::dispatch(self, &body).await
             }
             "pdfPage" | "pdfRender" | "pdfStop" | "pdfClear" => self.page(&op, body).await,
