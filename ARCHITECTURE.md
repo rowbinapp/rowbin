@@ -21,6 +21,7 @@ and MCP permissions unchanged.
 | Intelligence | [agent](crates/rowbin/src/agent/), [providers](crates/rowbin/src/providers/), [pdf](crates/rowbin/src/pdf/), [projects/index.rs](crates/rowbin/src/projects/index.rs) | Provider calls, OCR and indexing |
 | Analysis | [analytics](crates/rowbin/src/analytics/), [query.rs](crates/rowbin/src/query.rs), [charts](crates/rowbin/src/charts/) | SQL, dataset workers, charts and evidence |
 | Projects | [projects](crates/rowbin/src/projects/) | Roots, local references, registers, pages, search and project grants |
+| Saved workflows | [workflows](crates/rowbin/src/projects/workflows/), [CLI](crates/rowbin/src/project_cli.rs), [review](desktop/src/projects/WorkflowReview.tsx) | Changed inputs, evidence, grouped decisions and projected register totals |
 
 The [desktop file components](desktop/src/files/) render the service's
 results. The [transport](crates/transport/) locates the profile and checks
@@ -146,6 +147,34 @@ The per-file trim runs with the save so a failed write cannot apply a
 reduced depth. The service protects pins, active local versions, the
 revisions that drafts and local versions depend on, and the input and
 output of the current save.
+
+## Saved register workflows
+
+Each workflow belongs to one project. `project_workflows` holds its versioned
+definition and last reviewed totals. `workflow_inputs` tracks a document
+revision, its relevant spreadsheet matches and any explicit skip for that
+workflow. The initial baseline comes from current reviewed records. A
+filename and type filter select inputs. The saved view determines the
+destination and the totals, so a missing classification cannot hide a new
+document before review.
+
+The Rust service binds a preview to the definition, project scope, source
+revisions, affected cells and current totals. Manual runs need no provider.
+Local extraction jobs use the existing approval and checkpoint machinery.
+A resumed job requests approval only for the remaining excerpts. Connected
+agents need an explicit workflow opt-in and a current project grant. They
+can submit values with indexed evidence through a proposal grant. Changing
+that grant discards any pending workflow from the connection.
+
+One `project_plans` entry holds the suggestions and decisions for a run.
+This leaves independent register suggestions in `project_cells` intact.
+Local changes increment the run version and close the review to further
+agent submissions. The service computes projected totals with the register's
+filter and currency rules, including matches for newly proposed keys.
+Apply rechecks the input snapshot, grant and review version. A single
+transaction records the accepted values, manual corrections, history,
+skipped inputs and new baseline. A failed check rolls back the full batch.
+Export remains a separate user action.
 
 ## Workspace interfaces
 
