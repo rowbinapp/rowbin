@@ -173,6 +173,20 @@ export function notes(tag: string, current: Compatibility, previous?: Compatibil
       "Work offline with documents and spreadsheets. Query files with SQL, chart results, search scanned PDFs with OCR, and review edits from MCP clients. The desktop app and CLI share one local workspace.",
       "",
     );
+  if (tag === "v0.11.0")
+    lines.push(
+      "## What's new in Rowbin 0.11.0",
+      "",
+      "- **Connect your agent.** Run `rowbin mcp install claude` for Claude Code. Choose a folder, review access and confirm. Run `rowbin mcp clients` for other clients and setup options.",
+      "- **Repeat a register review.** Choose **Register → Save as workflow** in a project. Preview new and changed files, check the evidence and correct or skip exceptions before applying the changes. Workflows run on demand and start private.",
+      "",
+      "## Before your next save",
+      "",
+      "The default history limit drops from 30 to 10 versions per file. Explicit limits stay in effect. To keep the old default, run `rowbin versions limit 30` before saving. Each file’s next save can trim older unprotected versions.",
+      "",
+      "Quit older clients and update the app, CLI and MCP server together to use workflows. Rowbin 0.10.0 and 0.11.0 share protocol 10 and database schema 10. If you’re upgrading from an earlier release, [back up your profile first](https://github.com/rowbinapp/rowbin/blob/v0.11.0/README.md#upgrade-notes).",
+      "",
+    );
   const schema = launch || (previous && current.schema !== previous.schema);
   const protocol = launch || (previous && current.protocol !== previous.protocol);
   if (schema || protocol) {

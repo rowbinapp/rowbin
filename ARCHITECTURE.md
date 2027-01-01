@@ -203,7 +203,7 @@ profile. It is not a network protocol.
 
 ### Future shared workspaces
 
-Version 0.10.0 has no hosted storage, account, subscription or sync worker.
+Rowbin has no hosted storage, account, subscription or sync worker.
 The [two-client tests](crates/rowbin/src/workspace/tests.rs) exercise a
 test-only shared store, index and model. They cover discovery, stale writes,
 isolated personal and organization workspaces, revocation during generation

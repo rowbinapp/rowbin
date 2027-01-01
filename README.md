@@ -824,15 +824,20 @@ Timings vary with column count, data types, hardware and cache state.
 
 ### Upgrade notes
 
-Rowbin 0.10.0 uses workspace protocol 10 and database schema 10. Quit older
+**Before your next save**, check your version history limit. Rowbin 0.11.0
+changes the default from 30 to 10 versions per file. Explicit limits stay
+in effect. If you relied on the old default, run `rowbin versions limit 30`
+before saving to avoid trimming older unprotected versions on that file.
+
+Rowbin 0.11.0 keeps workspace protocol 10 and database schema 10. Quit older
 windows, CLI clients and MCP servers. Allow five idle minutes for the old
 service to exit. Back up the entire closed profile and original files, then
 update the app, CLI and MCP server together.
 
-The first launch migrates the workspace in place. Existing grants keep their
-permissions. Existing snapshots stay readable in their original format until
-they expire. The upgrade also supports the change set and version history
-previews on schemas 8 and 9.
+For profiles from 0.8.0 or 0.9.0, the first launch migrates the workspace
+in place. Existing grants keep their permissions. Existing snapshots stay
+readable in their original format until they expire. The upgrade also
+supports the change set and version history previews on schemas 8 and 9.
 
 The workflow feature adds project-owned tables at startup and keeps protocol
 and schema 10. The published 0.10.0 build can read applied register values.

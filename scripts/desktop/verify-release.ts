@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { version } from "../../package.json";
 
 const cli = resolve(process.argv[2] || "release/rowbin");
 const windows = process.platform === "win32";
@@ -48,11 +49,50 @@ const run = (...args: string[]) =>
       timeout: 60000,
     }),
   );
+
+function verifyWorkflow(id: string) {
+  const workflow = (action: string, ...args: string[]) =>
+    run("project", "workflow", action, id, ...args);
+  const saved = workflow(
+    "save",
+    JSON.stringify({
+      name: "Cedar invoices",
+      filter: "Cedar.txt",
+      fields: ["total", "team"],
+      view: "payable",
+    }),
+  );
+  assert.equal(saved.definition.shared, false);
+  const first = workflow("preview", saved.id);
+  assert.equal(first.total, 1);
+  const batch = workflow("run", saved.id, "--preview", first.preview);
+  const changes = [{ file: first.files[0].id, values: { total: 225 } }];
+  const ready = workflow(
+    "review",
+    batch.run,
+    "--version",
+    "1",
+    "--changes",
+    JSON.stringify(changes),
+  );
+  assert.equal(ready.unresolved, 0);
+  assert.equal(ready.projected.total.USD, 225);
+  workflow("apply", batch.run, "--version", String(ready.version), "--confirm");
+  const again = workflow("preview", saved.id);
+  assert.equal(again.counts.unchanged, 1);
+  assert.equal(again.requests, 0);
+  assert.equal(again.current.total.USD, 225);
+  console.log("Packaged workflow preview, manual review, apply and unchanged rerun passed.");
+}
+
 try {
   for (let i = 0; i < 120 && !existsSync(join(home, "workspace-v10.sock")); i++)
     await Bun.sleep(50);
   assert(existsSync(join(home, "workspace-v10.sock")), "Bundled service did not start");
-  assert.equal(run("health").protocol, 10);
+  const health = run("health");
+  assert.equal(health.protocol, 10);
+  assert.equal(health.version, version);
+  assert.equal(run("settings").versionHistoryLimit, 10);
   const folder = join(home, "organize");
   run("mkdir", folder);
   const source = join(folder, "original.zip");
@@ -138,10 +178,7 @@ try {
     timeout: 15000,
     input: `${[hello, ready].map((value) => JSON.stringify(value)).join("\n")}\n`,
   });
-  assert.equal(
-    JSON.parse(handshake.split("\n")[0]).result.serverInfo.version,
-    run("health").version,
-  );
+  assert.equal(JSON.parse(handshake.split("\n")[0]).result.serverInfo.version, health.version);
   // Use an isolated editor configuration to check the exact command that a
   // client outside the bundle would launch, including custom profile routing.
   const cursor = join(temp, ".cursor", "mcp.json");
@@ -402,6 +439,7 @@ try {
   const link = run("project", "records", id, "--kind", "csv").items[0];
   const layout = {
     fields: [
+      { id: "total", label: "Total", type: "currency", currencyCode: "USD" },
       {
         id: "team",
         label: "Team",
@@ -454,6 +492,7 @@ try {
   const output = join(home, "Payable.xlsx");
   assert.equal(run("project", "export", id, output, "--view", "payable").rows, 4);
   assert.equal(run("inspect", output).rows[1].cells.at(-1), "Marketing");
+  verifyWorkflow(id);
   run("project", "remove", id, "--confirm");
   assert(existsSync(join(fixtures, "Cedar.txt")));
   const scanned = run("project", "create", "Search", "--root", home, "--wait");

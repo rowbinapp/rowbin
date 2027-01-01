@@ -91,6 +91,15 @@ test("protocol and schema notices are independent and require a real PR section"
   expect(compatibility((path) => readFileSync(path, "utf8")).schema).toBeGreaterThan(0);
 });
 
+test("0.11.0 highlights the history limit before installation even without a schema change", () => {
+  const same = { protocol: 10, schema: 10 };
+  const body = notes("v0.11.0", same, same);
+  expect(body).toContain("rowbin mcp install claude");
+  expect(body).toContain("Save as workflow");
+  expect(body.split("## Install")[0]).toContain("rowbin versions limit 30");
+  expect(notes("v0.11.1", same, same)).not.toContain("rowbin versions limit 30");
+});
+
 test("version updates stay synchronized and refuse partial writes on mismatch", () => {
   const folder = mkdtempSync(join(tmpdir(), "rowbin-versions-"));
   try {
