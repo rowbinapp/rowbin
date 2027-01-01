@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { rpc } from "../../desktop/tests/bridge";
 import { until } from "../../desktop/tests/service";
+import { version } from "../../package.json";
 
 if (!process.argv[2])
   throw Error("Pass a released 0.8.0, 0.9.0 or 0.10.0 CLI and optionally the new one");
@@ -122,7 +123,7 @@ try {
   const { project, g, chart, link, draft, pending, features, pins, legacy } = state;
   const dest = join(root, "moved.md");
   const { id, latest, workflow } = await broker(current, 10, async (run, call) => {
-    assert.equal(run("health").version, "0.10.0");
+    assert.equal(run("health").version, version);
     assert.equal(run("settings").versionHistoryLimit, 10);
     assert.deepEqual(run("versions", "list", large), { ...legacy, limit: 10 });
     run("versions", "limit", "60");
@@ -227,7 +228,7 @@ try {
     assert.equal(run("project", "workflow", "show", project, workflow).last.status, "applied");
   });
   console.log(
-    `Released ${old} → workflow build passed. File versions, draft, originals, pin, proposal, link, project, chart, preferences and MCP grant survived upgrade, reviewed move and restart. The new workflow retained its reviewed inputs.`,
+    `Released ${old} → ${version} passed. File versions, draft, originals, pin, proposal, link, project, chart, preferences and MCP grant survived upgrade, reviewed move and restart. The new workflow retained its reviewed inputs.`,
   );
 } finally {
   rmSync(home, { recursive: true, force: true });
