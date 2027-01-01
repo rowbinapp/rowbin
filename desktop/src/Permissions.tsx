@@ -1,22 +1,7 @@
+import shared from "../../crates/rowbin/src/sharing/labels.json";
 import type { Workbench } from "./workbench";
 
-const labels: Record<string, string> = {
-  read: "Read, search, SQL and OCR",
-  history: "View history",
-  propose: "Propose edits",
-  edit: "Edit and keep versions",
-  create: "Create files and folders",
-  export: "Export and copy",
-  replace: "Replace originals",
-  move: "Move and rename files",
-  trash: "Move files to Trash",
-  restore: "Restore and pin versions",
-  inference: "Use AI and enrichment",
-  projectRead: "Read project data",
-  projectWrite: "Change records and layouts",
-  commands: "Run selected commands",
-  servers: "Use selected MCP servers",
-};
+const labels: Record<string, string> = shared.permissions;
 type Policy = Record<string, string>;
 
 export type Scope = {

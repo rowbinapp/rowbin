@@ -71,6 +71,7 @@ export type Share = Omit<Draft, "commands" | "servers"> & {
   manual?: boolean;
   selected: Record<string, Record<string, string>>;
   config: { command: string; args: string[] };
+  instructions?: { guide: string; snippet: string };
 };
 export type List = { items: Share[]; defaults: Scope["policy"] };
 type Entry = { created: number; tool: string; client: string; path?: string; result: string };
@@ -128,6 +129,7 @@ export function Access({ wb }: { wb: Workbench }) {
       install ? "shareInstall" : "shareVerify",
       {
         id: s.id,
+        version: s.version,
       },
     );
     if (res.registered) wb.verifiedShares.set(s.id, s.version);
@@ -279,7 +281,10 @@ export function Access({ wb }: { wb: Workbench }) {
                     )) !== "Revoke"
                   )
                     return;
-                  const result = await rpc<{ removed: boolean }>("shareRemove", { id: s.id });
+                  const result = await rpc<{ removed: boolean }>("shareRemove", {
+                    id: s.id,
+                    version: s.version,
+                  });
                   wb.verifiedShares.delete(s.id);
                   notify(
                     result.removed

@@ -17,11 +17,16 @@ import { dirname, join, resolve } from "node:path";
 
 const cli = resolve(process.argv[2] || "release/rowbin");
 const windows = process.platform === "win32";
+// The extracted Linux service runs without a mount. Exercise the actual
+// AppImage as the independently launched MCP server when it is provided.
+const image =
+  process.platform === "linux" && process.argv[4] ? resolve(process.argv[4]) : undefined;
 const temp = mkdtempSync(join(realpathSync(windows ? tmpdir() : "/tmp"), "rowbin-release-"));
 const home = windows ? join(temp, "workspace") : temp;
 const env = {
   HOME: home,
   ROWBIN_HOME: home,
+  ...(image && { APPIMAGE: image }),
   PATH: windows ? join(process.env.SystemRoot ?? "C:\\Windows", "System32") : "/usr/bin:/bin",
   ...(windows
     ? {
@@ -137,6 +142,31 @@ try {
     JSON.parse(handshake.split("\n")[0]).result.serverInfo.version,
     run("health").version,
   );
+  // Use an isolated editor configuration to check the exact command that a
+  // client outside the bundle would launch, including custom profile routing.
+  const cursor = join(temp, ".cursor", "mcp.json");
+  mkdirSync(dirname(cursor));
+  writeFileSync(cursor, "{}");
+  const setup = ["mcp", "install", "cursor", "--folder", folder];
+  assert.equal(run(...setup, "--print").available, true);
+  assert.deepEqual(run("mcp", "connections"), []);
+  const connection = run(...setup, "--yes");
+  assert(connection.registered && connection.verified);
+  const registered = JSON.parse(readFileSync(cursor, "utf8")).mcpServers[connection.name];
+  if (windows) {
+    assert.equal(realpathSync(registered.command), realpathSync(cli));
+    assert.deepEqual(registered.args.slice(-2), ["--profile", home]);
+  } else {
+    assert.equal(registered.command, "/usr/bin/env");
+    assert.equal(registered.args[0], `ROWBIN_HOME=${home}`);
+    assert.equal(realpathSync(registered.args[1]), realpathSync(image ?? cli));
+    assert.equal(registered.args[2], image ? "--cli" : "mcp");
+  }
+  assert(registered.args.includes("--share") && !registered.args.includes("--root"));
+  assert.equal(run("mcp", "verify", "cursor").verified, true);
+  assert.equal(run("mcp", "uninstall", "cursor", "--yes").removed, true);
+  assert.deepEqual(JSON.parse(readFileSync(cursor, "utf8")).mcpServers, {});
+  console.log("Packaged MCP setup, scoped executable, verification and removal passed.");
   if (process.platform !== "darwin") {
     const desktop = process.argv[3]
       ? resolve(process.argv[3])

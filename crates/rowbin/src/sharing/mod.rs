@@ -3,6 +3,7 @@
 mod clients;
 mod discovery;
 pub(crate) mod files;
+mod manual;
 pub(crate) mod task;
 use crate::{
     jobs::{Job, Runtime},
@@ -150,9 +151,52 @@ pub(crate) fn check_current(conn: &rusqlite::Connection, g: &Value) -> Result<()
     Ok(())
 }
 
+// A preview never runs the agent or creates a connection. Return only the
+// matching grant so a caller can reuse its exact permissions and version.
+fn preview(db: &Store, p: &Value) -> Result<Value> {
+    let client = required(p, "client")?;
+    let agents = discovery::list(db)?;
+    let agent = agents
+        .as_array()
+        .and_then(|items| items.iter().find(|a| a["id"] == client))
+        .context("Unknown MCP client. Run rowbin mcp clients for the list.")?;
+    let mut result = json!({"agent":agent, "defaults":defaults()});
+    if let Some(path) = p["root"].as_str() {
+        let root = Path::new(path)
+            .canonicalize()
+            .context("Choose an existing folder")?;
+        let folder = identity(&root)?;
+        let matches = crate::store::json_rows(
+            &*db.db()?,
+            "SELECT body FROM shares WHERE json_extract(body,'$.client')=? AND json_extract(body,'$.root')=? LIMIT 2",
+            params![client, root.to_str()],
+        )?;
+        ensure!(
+            matches.len() <= 1,
+            "Multiple connections for this folder. Review them in MCP access."
+        );
+        if let Some(g) = matches.first() {
+            ensure!(
+                g["folder"] == folder,
+                "Shared folder changed. Reconnect in Rowbin."
+            );
+            result["share"] = clients::describe(g.clone())?;
+        }
+        result["root"] = json!(root);
+        result["folder"] = folder;
+    }
+    Ok(result)
+}
+
 fn save(db: &Store, p: &Value) -> Result<Value> {
     let root = Path::new(required(p, "root")?).canonicalize()?;
     let folder = identity(&root)?;
+    if let Some(expected) = p.get("reviewedFolder") {
+        ensure!(
+            expected == &folder && p["root"] == json!(root),
+            "Conflict: the folder changed during review. Check the path and retry."
+        );
+    }
     let client = required(p, "client")?;
     ensure!(discovery::known(client), "Unknown client");
     let guided = p["op"] == "shareConnect";
@@ -212,6 +256,10 @@ fn save(db: &Store, p: &Value) -> Result<Value> {
         "root":root, "folder":folder, "policy":policy, "projects":projects, "otherFiles":other_files,
         "selected":selected, "manual":manual, "pinnedProfile":pinned
     });
+    // Resolve the launcher and setup instructions before committing any grant.
+    // They depend on this installation and never belong in the stored body.
+    let serialized = body.to_string();
+    let described = clients::describe(body)?;
     let mut conn = db.db()?;
     let tx = conn.transaction()?;
     if guided && client != "custom" {
@@ -237,10 +285,10 @@ fn save(db: &Store, p: &Value) -> Result<Value> {
     forget_drafts(&tx, &id)?;
     tx.execute(
         "INSERT OR REPLACE INTO shares VALUES(?,?)",
-        params![id, body.to_string()],
+        params![id, serialized],
     )?;
     tx.commit()?;
-    clients::describe(body)
+    Ok(described)
 }
 fn forget_drafts(db: &rusqlite::Connection, id: &str) -> Result<()> {
     crate::files::changesets::revoke(db, id)?;
@@ -317,6 +365,14 @@ fn add_project(db: &Store, p: &Value) -> Result<Value> {
     tx.commit()?;
     Ok(json!(true))
 }
+fn check_version(p: &Value, g: &Value) -> Result<()> {
+    ensure!(
+        p["version"].is_null() || g["version"] == p["version"],
+        "Conflict: connection changed. Review access again."
+    );
+    Ok(())
+}
+
 async fn revoke(runtime: &Runtime, g: &Value) -> Result<Value> {
     let id = required(g, "id")?;
     {
@@ -346,6 +402,7 @@ pub(crate) async fn dispatch(runtime: &Runtime, p: &Value) -> Result<Value> {
     let op = required(p, "op")?;
     match op {
         "shareClients" => return discovery::list(db),
+        "sharePreview" => return preview(db, p),
         "shareCandidates" => return candidates(db, p),
         "shareAddProject" => return add_project(db, p),
         "shareConnect" => {
@@ -382,6 +439,20 @@ pub(crate) async fn dispatch(runtime: &Runtime, p: &Value) -> Result<Value> {
                 "SELECT body FROM shares ORDER BY rowid DESC",
                 [],
             )?;
+            // Listing and revoking must still work when a launcher has moved
+            // or is unavailable. Skip private configuration and instructions.
+            if p["summary"] == true {
+                let items = gs
+                    .iter()
+                    .map(|g| {
+                        json!({
+                            "id":g["id"], "version":g["version"], "name":g["name"],
+                            "client":g["client"], "root":g["root"], "manual":g["manual"] == true,
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                return Ok(json!({"items":items}));
+            }
             return Ok(
                 json!({"defaults":defaults(),"items":gs.into_iter().map(clients::describe).collect::<Result<Vec<_>>>()?}),
             );
@@ -404,13 +475,25 @@ pub(crate) async fn dispatch(runtime: &Runtime, p: &Value) -> Result<Value> {
         "shareRemove" => {
             let id = required(p, "id")?;
             let g = stored(db, id)?;
+            check_version(p, &g)?;
             return revoke(runtime, &g).await;
         }
         _ => (),
     }
     let g = grant(db, required(p, "id")?)?;
     match op {
-        "shareInstall" | "shareVerify" => clients::verify(db, &g, op == "shareInstall").await,
+        "shareInstall" | "shareVerify" => {
+            check_version(p, &g)?;
+            // Requesting a snippet for an existing automatic registration
+            // must not install it or change how it will later be revoked.
+            let mut g = g;
+            if op == "shareInstall" && p["manual"] == true {
+                g["manual"] = json!(true);
+            }
+            let checked = clients::verify(db, &g, op == "shareInstall").await?;
+            check_current(&*db.db()?, &g)?;
+            Ok(checked)
+        }
         "shareCatalog" => Ok(json!(tools(&g))),
         "shareCall" => {
             let mut out = invoke(runtime, &g, required(p, "tool")?, p["arguments"].clone()).await?;

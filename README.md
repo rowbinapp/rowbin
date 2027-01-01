@@ -10,6 +10,7 @@
   <p>
     <a href="#overview">Overview</a> ·
     <a href="#installation">Installation</a> ·
+    <a href="#connect-your-ai-agent">Connect your AI agent</a> ·
     <a href="#quick-start">Quick start</a> ·
     <a href="#features">Features</a> ·
     <a href="#integrations">Integrations</a> ·
@@ -57,6 +58,43 @@ If macOS blocks the download, [build from source](#build-from-source).
 Windows builds are unsigned.
 
 </details>
+
+## Connect your AI agent
+
+After installing Rowbin, run one command for the agent you use. For Claude Code,
+run this in Terminal.
+
+```sh
+rowbin mcp install claude
+```
+
+Enter the path to a dedicated folder, review access and confirm. Rowbin
+registers a local MCP server for your user account and checks its tools.
+Start a new agent session and ask it to list the files in the shared folder.
+You can keep the Rowbin window closed. No separate AI provider is required.
+
+| Client | Quick setup |
+| --- | --- |
+| Claude Code | `rowbin mcp install claude` |
+| Codex Desktop and CLI | `rowbin mcp install codex` |
+| Cursor | `rowbin mcp install cursor` |
+| Claude Desktop on macOS | `rowbin mcp install claude-desktop` |
+| Grok CLI | `rowbin mcp install grok` |
+| Antigravity | `rowbin mcp install antigravity` |
+| OpenCode | `rowbin mcp install opencode` |
+| Pi | `rowbin mcp install pi` |
+
+Run `rowbin mcp clients` for detection results and manual setup options.
+If `rowbin` isn't on PATH, use `/Applications/Rowbin.app/Contents/MacOS/rowbin`
+on macOS, the installed `rowbin.exe` on Windows, or the Linux AppImage with
+`--cli`. For a portable Mac build, use `./rowbin`. Earlier releases support
+[setup in Desktop](#mcp-server).
+
+**Check the folder before sharing.** Access includes subfolders and applies
+across the client's projects. Other apps can import the registration. An
+agent or its AI provider may receive supported files, drafts and history.
+By default edits and exports need approval, and external commands and other
+MCP servers are blocked. Manage permissions in **Settings → MCP access**.
 
 ## Quick start
 
@@ -233,10 +271,46 @@ either connection independently, or leave both disconnected.
 
 ### MCP server
 
+#### Manage a connection from Terminal
+
+Use `--print` to preview permissions without creating a connection. Substitute
+your own folder and client in these examples.
+
+```sh
+rowbin mcp install codex --folder ./reports --print
+rowbin mcp install codex --folder ./reports
+rowbin mcp connections
+rowbin mcp verify codex --folder ./reports
+```
+
+Running install again checks the same connection and repairs a missing entry
+without resetting permissions. Rowbin leaves conflicting entries in place.
+Use `rowbin mcp uninstall codex` to revoke access. If the client has multiple
+connections, select one with `--folder` or `--name` from `rowbin mcp connections`.
+Revocation works while the client is offline. Remove any remaining manual
+entry in the client. The separate `rowbin mcp list` command lists external
+servers that Rowbin can use.
+
+For VS Code, Gemini CLI, Kimi Code, Hermes, Zed, Windsurf and other clients,
+use the ID from `rowbin mcp clients`. For example, run
+`rowbin mcp install vscode` and follow the instructions. Adding `--manual`
+also requests a private command or snippet for an automatic client. Merge
+only the generated entry and keep its contents private.
+
+For scripts and local agents, run the preview with `--json`. After the user
+approves the exact client, folder and permissions, run
+`rowbin mcp install codex --folder ./reports --yes --json`. This skips the
+interactive confirmation. Check `registered` and `verified` for automatic
+setup. Manual results include `instructions`. The `serverVerified` field
+confirms only that Rowbin returned its tool list. Test the connection in a
+fresh client session.
+
+#### Connect in Desktop
+
 1. Choose **Connect an agent** when working with a file or project, or open
    **Settings → MCP access → Share folder**. Rowbin can register its server
    directly with Codex (desktop and CLI share one connection), Claude Code,
-   Claude Desktop on macOS, Grok CLI, Antigravity, OpenCode and Pi. Expand **Other agents**
+   Cursor, Claude Desktop on macOS, Grok CLI, Antigravity, OpenCode and Pi. Expand **Other agents**
    if your client isn't listed.
 2. Choose a dedicated folder such as `release/Examples`. By default, agents can
    read supported files and drafts in that folder and its subfolders and propose

@@ -17,6 +17,7 @@ and MCP permissions unchanged.
 | Files | [files](crates/rowbin/src/files/), [formats](crates/rowbin/src/formats/) | Operation catalog, file capabilities, local filesystem and recovery |
 | Change sets | [changesets](crates/rowbin/src/files/changesets/), [CLI](crates/rowbin/src/changes_cli.rs), [review](desktop/src/files/ChangeReview.tsx) | Versioned proposals, validation, local decisions, progress receipts, continuation and undo |
 | Agents | [main.rs](crates/rowbin/src/main.rs), [mcp.rs](crates/rowbin/src/mcp.rs), [sharing](crates/rowbin/src/sharing/) | Translate inputs, resolve grants, prepare references and return scoped results |
+| MCP setup | [CLI](crates/rowbin/src/mcp_setup.rs), [Desktop](desktop/src/AgentSetup.tsx), [client registration](crates/rowbin/src/sharing/clients.rs) | Review access, register a revocable connection and check the server and client separately |
 | Review | [review.rs](crates/rowbin/src/review.rs), [versions.rs](crates/rowbin/src/versions.rs), [jobs.rs](crates/rowbin/src/jobs.rs) | Review pending actions, compare versions and accept or reject proposed edits |
 | Intelligence | [agent](crates/rowbin/src/agent/), [providers](crates/rowbin/src/providers/), [pdf](crates/rowbin/src/pdf/), [projects/index.rs](crates/rowbin/src/projects/index.rs) | Provider calls, OCR and indexing |
 | Analysis | [analytics](crates/rowbin/src/analytics/), [query.rs](crates/rowbin/src/query.rs), [charts](crates/rowbin/src/charts/) | SQL, dataset workers, charts and evidence |
@@ -25,6 +26,14 @@ and MCP permissions unchanged.
 The [desktop file components](desktop/src/files/) render the service's
 results. The [transport](crates/transport/) locates the profile and checks
 the wire protocol. Keep format parsing and access decisions out of both.
+
+The [sharing service](crates/rowbin/src/sharing/mod.rs) resolves the folder
+and checks its identity again after interactive confirmation. Reinstalling
+the same client and folder reuses the grant version and its permissions.
+Registration uses `mcp serve --share`. Revocation invalidates the grant
+before attempting to remove a matching client entry. The
+[setup tests](desktop/tests/mcp-setup.integration.ts) exercise this lifecycle
+in temporary profiles, including a real stdio connection to the sample file.
 
 ## File operations
 

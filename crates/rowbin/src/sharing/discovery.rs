@@ -1,4 +1,4 @@
-//! Discovery uses executable and bundle metadata only. Never probe a user's
+//! Discovery uses file metadata only. Never probe a user's
 //! configured servers, start a model session or require provider sign-in.
 use super::*;
 use crate::providers;
@@ -108,7 +108,7 @@ pub(super) fn known(id: &str) -> bool {
 pub(super) fn direct(id: &str) -> bool {
     matches!(
         id,
-        "codex" | "claude" | "grok" | "antigravity" | "opencode" | "pi"
+        "codex" | "claude" | "grok" | "antigravity" | "opencode" | "pi" | "cursor"
     ) || (cfg!(target_os = "macos") && id == "claude-desktop")
 }
 pub(super) fn home() -> Result<PathBuf> {
@@ -169,8 +169,17 @@ pub(super) fn list(db: &Store) -> Result<Value> {
     for a in AGENTS {
         let desktop = a.bundle(&home).is_some();
         let cli = a.cli(&home, &saved).is_some();
-        items.push(json!({"id":a.id,"desktop":desktop,"cli":cli,
-            "automatic":direct(a.id) && (cli || (desktop && matches!(a.id,"claude-desktop"|"antigravity")))}));
+        // Editor installs don't always expose the cursor shell command.
+        let settings = a.id == "cursor" && home.join(".cursor/mcp.json").is_file();
+        let direct = direct(a.id);
+        let automatic = direct
+            && (cli
+                || settings
+                || (desktop && matches!(a.id, "claude-desktop" | "antigravity" | "cursor")));
+        items.push(
+            json!({"id":a.id, "desktop":desktop, "cli":cli, "settings":settings,
+            "direct":direct, "automatic":automatic}),
+        );
     }
     Ok(json!(items))
 }
