@@ -16,6 +16,8 @@ import { rpc } from "../../desktop/tests/bridge";
 import { until } from "../../desktop/tests/service";
 
 const mib = 1024 * 1024;
+const versionCount = 30;
+
 function fixture() {
   const bytes = Buffer.alloc(10 * mib);
   let state = 0x12345678;
@@ -63,10 +65,14 @@ async function benchmark(binary: string) {
       (v) => v?.protocol === protocol,
       30000,
     );
+    // Older builds always kept 30 versions. Match that workload on configurable builds.
+    if ((await call("settings")).versionHistoryLimit !== undefined) {
+      await call("setSettings", { name: "versionHistoryLimit", value: versionCount });
+    }
     let revision = await call("diskRevision");
     const saves: number[] = [];
-    for (let i = 1; i < 30; i++) {
-      const offset = Math.floor((doc.length * i) / 30);
+    for (let i = 1; i < versionCount; i++) {
+      const offset = Math.floor((doc.length * i) / versionCount);
       doc[offset] = doc[offset] === 65 ? 66 : 65;
       const draft = await call("draft", { revision, base: revision, data: doc.toString("base64") });
       const start = performance.now();
@@ -76,12 +82,12 @@ async function benchmark(binary: string) {
       revision = saved.revision;
     }
     const { versions, usedBytes } = await call("versions");
-    assert.equal(versions.length, 30);
+    assert.equal(versions.length, versionCount);
     const database = join(home, "workspace.sqlite3");
     const databaseMiB = statSync(database).size / mib;
     const walMiB = existsSync(`${database}-wal`) ? statSync(`${database}-wal`).size / mib : 0;
     const restores: number[] = [];
-    for (let i = 29; i > 0; i -= 3) {
+    for (let i = versionCount - 1; i > 0; i -= 3) {
       const start = performance.now();
       const restored = await call("restoreVersion", { revision, version: versions[i].id });
       restores.push(performance.now() - start);
@@ -110,4 +116,4 @@ async function benchmark(binary: string) {
 
 if (process.argv[2]) await benchmark(process.argv[2]);
 const stored = await benchmark(process.argv[3] ?? "target/release/rowbin");
-assert(stored < 20, "30 versions with localized edits must use less than 20 MiB");
+assert(stored < 20, `${versionCount} versions with localized edits must use less than 20 MiB`);

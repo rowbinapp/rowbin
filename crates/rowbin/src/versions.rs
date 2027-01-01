@@ -18,7 +18,7 @@ use content::usage;
 // Preview 8 introduced the move journal step, preview 9 chunked history.
 // Both need an upgrade so older builds cannot open a combined workspace.
 pub const SCHEMA: i64 = 10;
-const DEFAULT_COUNT: i64 = 30;
+const DEFAULT_COUNT: i64 = 10;
 const BYTES: i64 = 2_000_000_000;
 
 fn validate_limit(value: &Value) -> Result<i64> {
@@ -276,13 +276,16 @@ mod tests {
             )?;
             prune(&db, &path)?;
         }
-        assert_eq!(list(&db, &path)?["versions"].as_array().unwrap().len(), 32);
-        trim(&db, &path, 30, 17)?;
+        assert_eq!(
+            list(&db, &path)?["versions"].as_array().unwrap().len(),
+            DEFAULT_COUNT as usize + 2
+        );
+        trim(&db, &path, DEFAULT_COUNT, 17)?;
         assert_eq!(usage(&db)?, 17);
         assert_eq!(bytes(&db, &path, &a)?, b"alpha");
         assert_eq!(bytes(&db, &path, &b)?, b"active");
         let tx = db.transaction()?;
-        assert!(trim(&tx, &path, 30, 10).is_err());
+        assert!(trim(&tx, &path, DEFAULT_COUNT, 10).is_err());
         tx.rollback()?;
         Ok(())
     }
@@ -319,7 +322,10 @@ mod tests {
         assert_eq!(std::fs::read(&file)?, b"Revision 37");
         let db = store.db()?;
         let history = list(&db, &file)?;
-        assert_eq!(history["versions"].as_array().unwrap().len(), 30);
+        assert_eq!(
+            history["versions"].as_array().unwrap().len(),
+            DEFAULT_COUNT as usize
+        );
         assert_eq!(history["versions"][1]["revision"], original.rev);
         Ok(())
     }

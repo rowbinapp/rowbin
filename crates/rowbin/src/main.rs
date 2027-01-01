@@ -407,7 +407,7 @@ enum Cmd {
 }
 #[derive(Subcommand)]
 enum Versions {
-    /// Keep 2–1,000 recent versions per file in this profile (default 30).
+    /// Keep 2–1,000 recent versions per file in this profile (default 10).
     /// Lowering the limit removes older unprotected versions on each file's next save.
     Limit { count: i64 },
     /// List saved versions, newest first, including pins and the active local version.

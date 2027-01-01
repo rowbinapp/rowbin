@@ -25,7 +25,7 @@ test("local history depth warns before reducing and trims on the next save", asy
   const save = dialog.getByRole("button", { name: "Save changes" });
   await desktop.open(file);
   await configure();
-  await expect(limit).toHaveValue("30");
+  await expect(limit).toHaveValue("10");
   await limit.fill("1");
   await save.click();
   await expect(limit).toBeFocused();
@@ -33,7 +33,7 @@ test("local history depth warns before reducing and trims on the next save", asy
   await expect(dialog.getByText(/next save will remove/)).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await configure();
-  await expect(limit).toHaveValue("30");
+  await expect(limit).toHaveValue("10");
   await limit.fill("2");
   await expect(limit).toBeInViewport();
   await limit.click({ trial: true });

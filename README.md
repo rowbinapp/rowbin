@@ -436,9 +436,11 @@ Use individual commands for copies, edits or Trash.
 
 Open **Version history** next to Save to compare, pin or restore a saved
 version. Restore creates a local version and leaves the original on disk.
-The default is 30 recent versions per file. Choose a whole number from 2
-to 1,000 in **Settings → Features → Version history** or set it for this
-profile from the command line.
+Rowbin keeps up to 10 recent versions per file by default. If you already
+set a limit, it stays in effect. To keep more history, raise the limit before
+your next save. Choose a whole number from 2 to 1,000 in
+**Settings → Features → Version history** or set it for this profile from the
+command line.
 
 ```sh
 ./release/rowbin versions list Reports/Quarterly.csv

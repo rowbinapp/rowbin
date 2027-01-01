@@ -60,17 +60,19 @@ test("profile history limits take effect per file on save and protect pins", asy
     });
     await rpc(w.home, { op: "save", path, revision: draft.revision });
   };
-  expect((await w.run("settings")).versionHistoryLimit).toBe(30);
-  expect(await list(first)).toMatchObject({ limit: 30, limitBytes: 2_000_000_000, usedBytes: 0 });
+  expect((await w.run("settings")).versionHistoryLimit).toBe(10);
+  expect(await list(first)).toMatchObject({ limit: 10, limitBytes: 2_000_000_000, usedBytes: 0 });
   for (const value of [0, 1, 2.5, 1001, "30", null]) {
     await expect(
       rpc(w.home, { op: "setSettings", name: "versionHistoryLimit", value }),
     ).rejects.toThrow("whole number");
   }
   await expect(w.run("versions", "limit", "1")).rejects.toThrow("whole number");
-  expect(await w.run("versions", "limit", "1000")).toEqual({ limit: 1000, previous: 30 });
+  for (let i = 0; i < 11; i++) await change(second, String(i));
+  const recent = (await list(second)).versions;
+  expect(recent).toHaveLength(10);
+  expect(await w.run("versions", "limit", "1000")).toEqual({ limit: 1000, previous: 10 });
   for (let i = 0; i < 32; i++) await change(first, String(i));
-  for (let i = 0; i < 4; i++) await change(second, String(i));
   const before = (await list(first)).versions;
   expect(before).toHaveLength(33);
   const reduced = await w.run("versions", "limit", "2");
@@ -92,7 +94,7 @@ test("profile history limits take effect per file on save and protect pins", asy
   expect(trimmed.limit).toBe(2);
   expect(trimmed.versions).toHaveLength(3);
   expect(trimmed.versions[2]).toMatchObject({ id: original, pinned: true });
-  expect((await list(second)).versions).toHaveLength(5);
+  expect((await list(second)).versions).toEqual(recent);
   await change(second, "!");
   expect((await list(second)).versions).toHaveLength(2);
   await w.run("versions", "restore", first, original);

@@ -33,7 +33,7 @@ export function WorkspaceSetup({
 }) {
   const [draft, edit] = useState(wb.workspace);
   const [copy, setCopy] = useState(!!wb.settings?.copyOnAdd);
-  const savedLimit = wb.settings?.versionHistoryLimit ?? 30;
+  const savedLimit = wb.settings?.versionHistoryLimit ?? 10;
   const [limit, setLimit] = useState<string>();
   const count = Number(limit ?? savedLimit);
   const [busy, wait] = useState(false);

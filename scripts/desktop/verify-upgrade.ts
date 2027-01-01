@@ -113,8 +113,8 @@ try {
   const dest = join(root, "moved.md");
   const { id, latest } = await broker(current, 10, async (run, call) => {
     assert.equal(run("health").version, "0.10.0");
-    assert.equal(run("settings").versionHistoryLimit, 30);
-    assert.deepEqual(run("versions", "list", large), legacy);
+    assert.equal(run("settings").versionHistoryLimit, 10);
+    assert.deepEqual(run("versions", "list", large), { ...legacy, limit: 10 });
     run("versions", "limit", "60");
     const next = await call({
       op: "edit",
