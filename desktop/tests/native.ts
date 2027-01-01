@@ -299,6 +299,28 @@ export async function checkNative(workbench: Workbench) {
       stage = "Project register";
       await workbench.projects.navigate(project.id, "register");
       await until(() => !!document.querySelector(".project-table .row-title"));
+      stage = "Saved workflow review link";
+      await workbench.projects.layout({ fields: [{ id: "note", type: "text", label: "Note" }] });
+      const callWorkflow = <T>(action: string, args: Record<string, unknown>) =>
+        rpc<T>("project", { project: project.id, action, ...args });
+      const { id: workflow } = await callWorkflow<{ id: string }>("workflow_save", {
+        definition: { name: "Check PDF", fields: ["note"], kind: "pdf", filter: "Native.pdf" },
+      });
+      const { preview } = await callWorkflow<{ preview: string }>("workflow_preview", { workflow });
+      const { appLink } = await callWorkflow<{ appLink: string }>("workflow_run", {
+        workflow,
+        preview,
+      });
+      await workbench.navigateLink(appLink);
+      await until(
+        () =>
+          document
+            .querySelector(".workflow-review .workflow-document")
+            ?.textContent?.includes("Native.pdf") === true,
+      );
+      if (!document.querySelector(".workflow-review .primary:disabled"))
+        throw Error("Unresolved workflow allowed apply");
+      workbench.projects.close();
       stage = "Project overview restore";
       await workbench.projects.navigate(project.id);
       await until(

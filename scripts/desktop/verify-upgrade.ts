@@ -1,4 +1,4 @@
-// Upgrade an isolated, disposable profile populated by a 0.8.0 or 0.9.0
+// Upgrade an isolated, disposable profile populated by a 0.8.0, 0.9.0 or 0.10.0
 // CLI. No downloads, real agent registrations or access to a user's profile.
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
@@ -16,7 +16,8 @@ import { join, resolve } from "node:path";
 import { rpc } from "../../desktop/tests/bridge";
 import { until } from "../../desktop/tests/service";
 
-if (!process.argv[2]) throw Error("Pass a previous 0.8.0 or 0.9.0 CLI and optionally the new one");
+if (!process.argv[2])
+  throw Error("Pass a released 0.8.0, 0.9.0 or 0.10.0 CLI and optionally the new one");
 const previous = resolve(process.argv[2]);
 const current = resolve(process.argv[3] || "target/debug/rowbin");
 const home = mkdtempSync(join(realpathSync(tmpdir()), "rb-upgrade-"));
@@ -59,10 +60,19 @@ try {
     .trim()
     .split(" ")
     .at(-1);
-  assert(old === "0.8.0" || old === "0.9.0", "Expected the previous 0.8.0 or 0.9.0 CLI");
-  const state = await broker(previous, old === "0.8.0" ? 8 : 9, async (run, call) => {
+  assert(
+    old === "0.8.0" || old === "0.9.0" || old === "0.10.0",
+    "Expected a released 0.8.0, 0.9.0 or 0.10.0 CLI",
+  );
+  if (old === "0.10.0") {
+    // Both binaries use protocol 10. Check that we really start with the released build.
+    const help = execFileSync(previous, ["project", "--help"], { env, encoding: "utf8" });
+    assert.doesNotMatch(help, /^\s+workflow\s/m, "Choose a release from before saved workflows");
+  }
+  const protocol = { "0.8.0": 8, "0.9.0": 9, "0.10.0": 10 }[old];
+  const state = await broker(previous, protocol, async (run, call) => {
     assert.equal(run("health").version, old);
-    assert.equal(run("settings").versionHistoryLimit, undefined, "Expected a pre-upgrade CLI");
+    assert.equal(run("settings").versionHistoryLimit, protocol === 10 ? 30 : undefined);
     run("save", large);
     const { id: project } = run("project", "create", "Reports", "--root", root, "--wait");
     const g = await call({
@@ -111,7 +121,7 @@ try {
   });
   const { project, g, chart, link, draft, pending, features, pins, legacy } = state;
   const dest = join(root, "moved.md");
-  const { id, latest } = await broker(current, 10, async (run, call) => {
+  const { id, latest, workflow } = await broker(current, 10, async (run, call) => {
     assert.equal(run("health").version, "0.10.0");
     assert.equal(run("settings").versionHistoryLimit, 30);
     assert.deepEqual(run("versions", "list", large), legacy);
@@ -151,7 +161,41 @@ try {
     const result = run("changes", "apply", plan.id, "--version", String(plan.version), "--confirm");
     assert.equal(result.status, "completed");
     assert.equal(result.counts.completed, 1);
-    return { id: meta.fileId, latest: mixed.versions[0] };
+    const projectInfo = run("project", "index", project, "--wait");
+    assert.deepEqual(run("project", "workflow", "list", project), []);
+    const fields = [{ id: "amount", label: "Amount", type: "number" }];
+    run(
+      "project",
+      "layout",
+      project,
+      JSON.stringify({ fields }),
+      "--version",
+      String(projectInfo.version),
+    );
+    const { id: workflow } = run(
+      "project",
+      "workflow",
+      "save",
+      project,
+      JSON.stringify({ name: "Sales totals", fields: ["amount"], filter: "sales.csv" }),
+    );
+    const { preview, files } = run("project", "workflow", "preview", project, workflow);
+    assert.equal(files.length, 1);
+    const batch = run("project", "workflow", "run", project, workflow, "--preview", preview);
+    const decisions = [{ file: files[0].id, values: { amount: 10 } }];
+    run(
+      "project",
+      "workflow",
+      "review",
+      project,
+      batch.run,
+      "--version",
+      "1",
+      "--changes",
+      JSON.stringify(decisions),
+    );
+    run("project", "workflow", "apply", project, batch.run, "--version", "2", "--confirm");
+    return { id: meta.fileId, latest: mixed.versions[0], workflow };
   });
   await broker(current, 10, async (run, call) => {
     assert.equal(run("settings").versionHistoryLimit, 60);
@@ -175,9 +219,15 @@ try {
     assert.equal(run("proposals", "show", pending.id)[0].path, dest);
     assert.equal(run("inspect", dest).sections[0].text, "Original local draft");
     assert.equal(readFileSync(dest, "utf8"), "Original");
+    run("project", "index", project, "--wait");
+    const preview = run("project", "workflow", "preview", project, workflow);
+    assert.equal(preview.counts.unchanged, 1);
+    assert.equal(preview.requests, 0);
+    assert.equal(preview.current.amount[""], 10);
+    assert.equal(run("project", "workflow", "show", project, workflow).last.status, "applied");
   });
   console.log(
-    `${old} → 0.10.0 passed. Legacy and chunked versions, draft, originals, pin, proposal, link, project, chart, preferences and MCP grant survived upgrade, reviewed move and restart.`,
+    `Released ${old} → workflow build passed. File versions, draft, originals, pin, proposal, link, project, chart, preferences and MCP grant survived upgrade, reviewed move and restart. The new workflow retained its reviewed inputs.`,
   );
 } finally {
   rmSync(home, { recursive: true, force: true });
