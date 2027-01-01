@@ -198,7 +198,7 @@ fn check(job: &Job, manifest: &Value) -> Result<Project> {
     );
     Ok(proj)
 }
-fn checkpoint(job: &Job, step: i64) -> Result<Option<Value>> {
+pub(super) fn checkpoint(job: &Job, step: i64) -> Result<Option<Value>> {
     let saved: Option<String> = job
         .db()
         .db()?
@@ -210,7 +210,7 @@ fn checkpoint(job: &Job, step: i64) -> Result<Option<Value>> {
         .optional()?;
     saved.as_deref().map(decode).transpose()
 }
-fn save(db: &Connection, job: &Job, step: i64, output: &Value) -> Result<()> {
+pub(super) fn save(db: &Connection, job: &Job, step: i64, output: &Value) -> Result<()> {
     ensure!(!job.cancel.is_cancelled(), "Cancelled");
     db.execute(
         "INSERT INTO checkpoints(job,row_no,output) VALUES(?,?,?)",
@@ -690,8 +690,9 @@ fn resolve_source<'a>(
     hits.next().is_none().then_some((only, "quote"))
 }
 
-fn verify(field: &Value, reply: &Value, parts: &[Value], file: &Value, job: &Job) -> Value {
-    let mut candidate = json!({"revision":file["revision"],"run":job.id,"provider":job.request["provider"],"model":job.request["model"],"state":"missing","value":null,"evidence":null});
+pub(super) fn verify(field: &Value, reply: &Value, parts: &[Value], file: &Value) -> Value {
+    let mut candidate =
+        json!({"revision":file["revision"],"state":"missing","value":null,"evidence":null});
     if reply["state"] == "ambiguous" || reply["value"].is_array() {
         candidate["state"] = json!("ambiguous");
         candidate["reason"] = json!("More than one possible value");
@@ -759,7 +760,7 @@ fn verify(field: &Value, reply: &Value, parts: &[Value], file: &Value, job: &Job
     candidate
 }
 
-async fn extract(
+pub(super) async fn extract(
     job: &Job,
     provider: &Provider,
     proj: &Project,
@@ -823,7 +824,10 @@ Use the supplied field ids, never their labels. Copy the exact ref number and a 
     let mut previous = json!({});
     for f in fields {
         let id = required(f, "id")?;
-        let mut candidate = verify(f, &result[id], &parts, file, job);
+        let mut candidate = verify(f, &result[id], &parts, file);
+        candidate["run"] = json!(job.id);
+        candidate["provider"] = job.request["provider"].clone();
+        candidate["model"] = job.request["model"].clone();
         candidate["partial"] = json!(clipped);
         values[id] = candidate;
         previous[id] = context[required(f, "label")?].clone();

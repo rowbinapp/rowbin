@@ -1,4 +1,14 @@
-import { Check, History, Pause, Play, RefreshCw, Search, Settings2, Sparkles } from "lucide-react";
+import {
+  Check,
+  History,
+  Pause,
+  Play,
+  RefreshCw,
+  Search,
+  Settings2,
+  Sparkles,
+  Workflow,
+} from "lucide-react";
 import { ProjectFiles } from "../files/ProjectFiles";
 import { IconButton } from "../ui";
 import type { Project, ProjectSpace } from "./model";
@@ -50,6 +60,15 @@ export default function ProjectPage({ hub, project }: { hub: ProjectSpace; proje
           </span>
         )}
         <span className="spacer" />
+        {hub.wb.features.register && (
+          <button
+            type="button"
+            className="rb-row workflow-launch"
+            onClick={() => hub.open({ type: "workflows" })}
+          >
+            <Workflow size={14} /> Workflows
+          </button>
+        )}
         <IconButton
           icon={Search}
           label="Search this project"

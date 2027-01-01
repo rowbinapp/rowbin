@@ -451,6 +451,10 @@ pub(super) fn decide(store: &Store, p: &Value) -> Result<Value> {
     let tx = db.transaction()?;
     let proj = load(&tx, id)?;
     let data = plan(&tx, &proj, key)?;
+    ensure!(
+        data["kind"] != "workflow",
+        "Use workflow review to apply or discard this run"
+    );
     let apply = p["allow"]
         .as_bool()
         .context("Accept or decline the suggestion")?;

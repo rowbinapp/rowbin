@@ -1,0 +1,77 @@
+.project-tools .workflow-launch{padding:6px 9px;gap:5px;border-radius:6px}
+.workflow-launch:hover{background:var(--chrome);color:var(--ink)}
+.rb-modal:has(.workflow-list,.workflow-editor,.workflow-preview)>header{gap:8px}
+.rb-modal:has(.workflow-list,.workflow-editor,.workflow-preview)>header h2{flex:1}
+.workflow-intro{text-align:center;padding:32px 20px;color:var(--dim)}
+.workflow-intro h3{margin:8px 0 4px;color:var(--ink)}
+.workflow-intro p{max-width:380px;margin:auto}
+.workflow-list,.workflow-review,.workflow-editor,.workflow-preview{font-size:13px}
+.workflow-item{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 0 16px;border-bottom:1px solid var(--hairline)}
+.workflow-item h3,.workflow-document h3,.workflow-preview h3{overflow-wrap:anywhere}
+.workflow-item>div:first-child{flex:1;min-width:min(240px,100%)}
+.workflow-item h3{margin-bottom:4px}
+.workflow-item p{font-size:12px;color:var(--dim)}
+.workflow-fields,.workflow-files,.workflow-rows{
+  overflow:auto;border:1px solid var(--line);border-radius:8px;
+  scrollbar-width:thin;overscroll-behavior:contain;
+}
+.workflow-editor .workflow-fields{max-height:28vh}
+.workflow-field{display:grid;grid-template-columns:1fr 76px;align-items:center;gap:12px;padding:7px 10px 7px 13px}
+.workflow-field:first-child{position:sticky;top:0;background:var(--chrome);font-size:12px;z-index:1}
+.workflow-field>*:last-child{justify-self:center}
+.workflow-field+.workflow-field,.workflow-files>div+div,.workflow-cell+.workflow-cell{border-top:1px solid var(--hairline)}
+.workflow-field label,.workflow-sharing,.workflow-document label{cursor:pointer}
+.workflow-field span,.workflow-cell,.workflow-files strong,.workflow-sharing span{min-width:0;overflow-wrap:anywhere}
+.workflow-field small,.workflow-sharing small,.workflow-value small{display:block;line-height:1.4;margin-top:1px}
+.workflow-sharing{display:flex;gap:8px;align-items:flex-start}
+.workflow-sharing input{margin-top:2px;flex:none}
+.workflow-counts{display:flex;gap:10px 22px;flex-wrap:wrap;background:var(--chrome);padding:12px 18px;border-radius:8px}
+.workflow-counts>div{flex:1;min-width:70px}
+.workflow-counts strong{display:block;font-size:20px;font-weight:550;letter-spacing:-.03em}
+.workflow-files{max-height:35vh}
+.workflow-files:empty{display:none}
+.workflow-files>div{display:grid;grid-template-columns:minmax(0,1fr) 1fr 1fr;padding:9px 12px;gap:12px}
+.workflow-files span{font-size:12px}
+.workflow-files strong,.workflow-field strong{font-weight:530}
+.workflow-provider{display:flex;gap:16px;align-items:center}
+.workflow-provider label{flex:0 0 42%}
+.workflow-provider p{color:var(--dim)}
+.rb-modal.wide:has(.workflow-review){width:min(900px,94vw)}
+.workflow-decision,.workflow-review .modal-actions,.workflow-preview .modal-actions{gap:12px;flex-wrap:wrap}
+.workflow-decision .workflow-jump,.workflow-issue{color:var(--ember);font-weight:520}
+.workflow-record:focus-visible{outline:2px solid var(--ember);outline-offset:-2px}
+.workflow-totals{overflow:auto;font-variant-numeric:tabular-nums}
+.workflow-totals table{width:100%;border-collapse:collapse;text-align:right}
+.workflow-totals td,.workflow-totals th{text-align:right;font-weight:450;padding:6px 12px;white-space:nowrap}
+.workflow-totals thead th{font-size:12px;color:var(--dim);border-bottom:1px solid var(--line)}
+.workflow-totals tbody th,.workflow-totals thead th:first-child{text-align:left}
+.workflow-totals td:last-child{background:#eef5ff;color:#21487e}
+.workflow-totals td:last-child strong{font-weight:620}
+.workflow-totals small{display:block;margin:6px 0 0 12px}
+.workflow-rows{max-height:46vh;scroll-padding-top:42px}
+.workflow-record+.workflow-record{border-top:1px solid var(--line)}
+.workflow-document{position:sticky;top:0;z-index:1;background:var(--chrome);gap:9px;padding:9px 14px;border-bottom:1px solid var(--hairline)}
+.workflow-document label{font-size:12px;font-weight:520}
+.workflow-document h3{min-width:0}
+.workflow-document .workflow-document-name{display:flex;align-items:center;gap:6px;overflow-wrap:anywhere;text-align:left;font-weight:580}
+.workflow-document-name svg{flex:none}
+.workflow-cell{display:grid;grid-template-columns:minmax(100px,.75fr) minmax(185px,1.2fr) minmax(165px,1.45fr);gap:12px;align-items:center;padding:9px 12px 9px 14px}
+.workflow-cell>div,.workflow-value>*{min-width:0}
+.workflow-cell form,.workflow-cell .workflow-value{gap:5px}
+.workflow-cell form .rb-icon{flex:none}
+.workflow-value>div{user-select:text}
+.workflow-value del{margin-right:7px;color:var(--dim)}
+.workflow-value strong{font-weight:550}
+.workflow-cell.needs-input{background:#fff8ef;box-shadow:inset 3px 0 #e89d60}
+.workflow-cell .workflow-quote{display:flex;align-items:baseline;gap:6px;text-align:left;font-size:12px;overflow-wrap:anywhere}
+.workflow-quote svg{flex:none}
+.workflow-review .workflow-quote small{margin-left:4px}
+@media(max-width:670px){
+  .workflow-editor .form-grid,.workflow-cell{grid-template-columns:1fr;gap:5px}
+  .workflow-cell>div:last-child:empty{display:none}
+  .workflow-provider{display:grid;gap:6px}
+  .workflow-counts{gap:8px}
+  .workflow-totals td,.workflow-totals th{padding-inline:6px}
+  .workflow-files>div{grid-template-columns:1fr 1fr;gap:4px}
+  .workflow-files strong{grid-column:1/-1}
+}

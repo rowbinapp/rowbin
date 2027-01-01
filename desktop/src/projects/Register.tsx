@@ -2,6 +2,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpRight,
+  BookmarkPlus,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -347,6 +348,15 @@ export function Register({
                   icon={Plus}
                   onClick={() => hub.open({ type: "view", view })}
                 />
+                {!!project.layout.fields.length && (
+                  <button
+                    type="button"
+                    className="rb-btn"
+                    onClick={() => hub.open({ type: "workflows", create: true })}
+                  >
+                    <BookmarkPlus size={14} /> Save as workflow
+                  </button>
+                )}
               </>
             )}
             {review && <strong>Document updates</strong>}

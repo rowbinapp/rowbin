@@ -55,6 +55,7 @@ impl Runtime {
                     | "projectChat"
                     | "projectExtract"
                     | "projectBatch"
+                    | "projectWorkflow"
                     | "projectEnrich"
                     | "enrich"
                     | "command"
@@ -175,6 +176,9 @@ impl Runtime {
         }
         let mut live = self.live.lock().await;
         ensure!(live.len() < 8, "Eight jobs already running");
+        if mode == "projectWorkflow" {
+            crate::projects::check_workflow_idle(&*self.store.db()?, &p)?;
+        }
         let thread = p["thread"].as_str().map(str::to_string).unwrap_or_else(uid);
         p["thread"] = json!(thread);
         let cancel = CancellationToken::new();
@@ -358,6 +362,7 @@ impl Runtime {
                                 | "projectExtract"
                                 | "projectChat"
                                 | "projectBatch"
+                                | "projectWorkflow"
                                 | "projectEnrich"
                         )
                     ),

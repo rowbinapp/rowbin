@@ -6,6 +6,8 @@ import { type ProjectSpace, useProjectData } from "./model";
 import { Extract, Suggestion } from "./Plans";
 import { RecordDetail } from "./RecordDetail";
 import { FieldDialog, ViewDialog } from "./Schema";
+import { WorkflowReview } from "./WorkflowReview";
+import { Workflows } from "./Workflows";
 
 function History({ hub }: { hub: ProjectSpace }) {
   const { data, error } = useProjectData<
@@ -73,7 +75,15 @@ export default function Dialogs({ hub }: { hub: ProjectSpace }) {
           {dialog.type === "extract" && <Extract hub={hub} project={p} {...dialog} />}
           {dialog.type === "history" && <History hub={hub} />}
           {dialog.type === "record" && <RecordDetail hub={hub} {...dialog} />}
-          {dialog.type === "plan" && <Suggestion hub={hub} id={dialog.id} project={p} />}
+          {dialog.type === "workflows" && (
+            <Workflows key={p.id} hub={hub} project={p} create={dialog.create} />
+          )}
+          {dialog.type === "plan" &&
+            (p.pending.some((item) => item.id === dialog.id && item.kind === "workflow") ? (
+              <WorkflowReview key={dialog.id} hub={hub} project={p} run={dialog.id} />
+            ) : (
+              <Suggestion hub={hub} id={dialog.id} project={p} />
+            ))}
         </>
       )}
       <SourceDialog hub={hub} />

@@ -5,6 +5,12 @@ import type { Workbench } from "../workbench";
 export type Page = "files" | "home" | "inbox" | "overview" | "documents" | "register" | "review";
 export type FieldType = "text" | "number" | "date" | "currency" | "checkbox" | "select" | "link";
 export type Value = string | number | boolean | null;
+export const workflowChange = {
+  matched: "Spreadsheet match",
+  retry: "Previously skipped",
+  new: "New",
+  changed: "Changed",
+};
 export interface Field {
   id: string;
   label: string;
@@ -82,7 +88,14 @@ export interface Project extends Summary {
   layout: Layout;
   roots: string[];
   ignored: string[];
-  pending: { id: string; kind: string; title: string; documents?: number; created: number }[];
+  pending: {
+    id: string;
+    kind: string;
+    title: string;
+    documents?: number;
+    created: number;
+    runVersion?: number;
+  }[];
 }
 export interface Evidence {
   file: string;
@@ -180,6 +193,7 @@ export interface Passage extends Evidence {
 type Dialog =
   | { type: "create"; starter?: "invoices" }
   | { type: "settings" | "history" }
+  | { type: "workflows"; create?: boolean }
   | { type: "search"; project?: string }
   | { type: "record"; file: string; field?: string; files?: string[] }
   | { type: "view"; view: View; edit?: boolean }
@@ -262,7 +276,14 @@ export function useProjectData<T>(
       clearTimeout(timer);
     };
   }, [key, action, revision, delay]);
-  return action && last?.key === key ? last : { data: undefined, error: undefined };
+  // Mutations can return the same page with updated values and a new version.
+  // Accept that response only while this exact request is still open.
+  const replace = (data: T) =>
+    set((prior) =>
+      prior?.key === key && prior.revision === revision ? { data, key, revision } : prior,
+    );
+  const current = action && last?.key === key ? last : { data: undefined, error: undefined };
+  return { ...current, replace };
 }
 
 export class ProjectSpace {

@@ -225,8 +225,9 @@ The next line gives the invoice total of **$225**.
 - **Research scanned documents.** Run optical character recognition (OCR)
   locally, search the text and return to the page to check a quote. Try the
   [scanned PDF example](#search-a-scanned-pdf) without an AI provider.
-- **Reuse a workflow.** Put notes, checklists, views and charts on a project page.
-  Save repeated instructions as templates for contextual actions.
+- **[Save a workflow](#repeat-a-register-review).** Review new or changed
+  documents together, keep corrections and check projected totals by currency.
+  Use action templates to save instructions for individual tasks.
 
 ### Supported files
 
@@ -342,6 +343,7 @@ its shared folder contains every source folder in the project.
 | Calculate totals or propose new columns | `rowbin_query`, `rowbin_enrich` |
 | Propose an edit or a chart | `rowbin_propose`, `rowbin_create_chart` |
 | Locate and verify project evidence | `rowbin_project_search`, `rowbin_project_passage` |
+| Prepare a saved workflow for review | `rowbin_project_workflows`, `rowbin_project_workflow_preview`, `rowbin_project_workflow_propose` |
 
 Available tools depend on the scope and permissions. For an editable table,
 an agent can select `_row` with `rowbin_query` and `selectFor`, then pass the
@@ -583,6 +585,91 @@ to explore the other commands.
 
 </details>
 
+### Repeat a register review
+
+1. Open **Register → Save as workflow** in a project with fields. Check the
+   filename and file type filters, destination view, selected fields, required
+   values and instructions. Linked fields reuse the register's spreadsheet
+   matches. The destination view filters the results after review, so new
+   documents can still enter the workflow before they have a team or category.
+2. When more documents arrive, choose **Workflows → Run workflow**. Preview
+   compares indexed files with this workflow’s last review. Unchanged files
+   need no model calls. Spreadsheet-only changes are matched locally.
+3. Choose **Review manually**, or select a configured provider and approve
+   sending excerpts for extraction. Open the review from the project inbox.
+   Choose a filename to preview the document or a quote to verify a suggestion.
+   Select the attention count to jump to the first unresolved document, even
+   on a later page. Correct the value or skip the document.
+4. Check the projected totals and apply the selected changes together.
+   **Current view** can differ from **Last review** because an edit can make
+   a previously reviewed value stale. Manual corrections stay in place.
+   Skipped documents return when they change or you include them explicitly.
+   Exports remain a separate action.
+
+Workflows run on demand. A changed source or affected value can invalidate an
+open review. Discard it and preview again. If project folders, fields or the
+destination view change, check **Repair workflow** before the next run.
+
+<details>
+<summary>Use a saved workflow from the CLI</summary>
+
+Use field IDs from `project show`. This example uses the invoice starter.
+Pass `--json` for structured responses. Replace the IDs, token and version with
+the values returned by the preceding steps.
+
+```sh
+rowbin project workflow save PROJECT_ID \
+  '{"name":"Monthly invoices","fields":["total","currency"],"prompt":"Read the invoice total and currency."}'
+rowbin project workflow list PROJECT_ID
+rowbin project workflow show PROJECT_ID WORKFLOW_ID
+rowbin project workflow preview PROJECT_ID WORKFLOW_ID
+rowbin project workflow run PROJECT_ID WORKFLOW_ID --preview TOKEN --provider PROVIDER_ID
+rowbin approve JOB_ID APPROVAL_ID
+rowbin job JOB_ID
+rowbin project workflow review PROJECT_ID RUN_ID
+rowbin project workflow review PROJECT_ID RUN_ID --version 1 \
+  --changes '[{"file":"FILE_ID","values":{"currency":"USD"}}]'
+rowbin project workflow apply PROJECT_ID RUN_ID --version 2 --confirm
+```
+
+The definition also accepts `kind`, `filter` (filename contains), `view`,
+`required` (defaults to all selected field IDs) and `shared` (defaults to false).
+Save with `--edit WORKFLOW_ID --version N` to update a definition.
+Use up to 20 extraction fields and 500 changed documents per review.
+Preview and review support `--limit` and `--offset`.
+
+Check the provider request before approving it. Use the completed job's
+`result.run` as the run ID. Omit `--provider` to review locally and get a
+run ID directly. Use `--retry-skipped` on both preview
+and run to include skipped documents. Pass `{"file":"FILE_ID","skip":true}`
+in the changes array to skip a document. Review returns a new version after
+each edit. Use `review PROJECT_ID RUN_ID --version N --discard` to close a run
+without applying it. Use `delete PROJECT_ID WORKFLOW_ID --version N --confirm`
+to remove a definition and its pending review while keeping reviewed records.
+
+</details>
+
+<details>
+<summary>Ask a connected agent to propose changes</summary>
+
+Enable **Make this workflow available to connected agents** and grant
+the connection access to the project. Choose **Copy agent task** in the
+preview or ask the agent to use these tools with the project ID.
+
+- `rowbin_project_workflows` lists the workflows shared with the project’s
+  connections. `rowbin_project_workflow_preview` takes `workflow` and returns a
+  preview token and changed files with eligible fields. Both need project read access.
+- Use `rowbin_project_search` and `rowbin_project_passage` to check source text.
+  Submit `workflow`, `preview` and `entries` to `rowbin_project_workflow_propose`.
+  Each entry needs `file`, `revision`, `field`, `value`, passage `part` and an
+  exact supporting `quote`. Include `sheet` and `cell` for spreadsheet evidence.
+  To add more entries, include the returned `run` and `version` before local edits.
+- Proposing also requires proposal permission. The agent uses its own model and
+  returns an `appLink` for local review. These tools cannot approve a batch.
+  Changing or revoking the connection closes its pending review.
+
+</details>
+
 ### Search a scanned PDF
 
 The [sample report](desktop/tests/fixtures/reader.pdf) mixes embedded text
@@ -747,14 +834,21 @@ permissions. Existing snapshots stay readable in their original format until
 they expire. The upgrade also supports the change set and version history
 previews on schemas 8 and 9.
 
-Older binaries cannot open the upgraded profile. To roll back, restore your
-pre-upgrade backup in a separate profile with the old binaries. Restoring
-the profile leaves filesystem moves in place.
+The workflow feature adds project-owned tables at startup and keeps protocol
+and schema 10. The published 0.10.0 build can read applied register values.
+To open a workflow review, use a matching service, desktop and CLI with
+workflow support. Existing projects start without workflows. Each workflow
+requires explicit opt-in for agent access.
+
+The 0.8.0 and 0.9.0 binaries cannot open a schema 10 profile. To roll back,
+restore your pre-upgrade backup in a separate profile with the old binaries.
+Restoring the profile leaves filesystem moves in place.
 
 To test the migration on macOS, build the CLI and run
 `bun scripts/desktop/verify-upgrade.ts /path/to/previous/rowbin [path-to-new-rowbin]`
-with the published 0.8.0 or 0.9.0 CLI. The test upgrades a temporary profile,
-applies a reviewed move and restores both old and new versions after restart.
+with the published 0.8.0, 0.9.0 or 0.10.0 CLI. The test upgrades a temporary profile,
+applies a reviewed move, checks saved workflow inputs and restores both old
+and new versions after restart.
 
 ### Contributing
 
