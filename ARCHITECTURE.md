@@ -146,7 +146,7 @@ stays inline. Larger files reference an ordered list of chunks, shared by
 digest within this profile. Each block uses zlib only if the result is smaller.
 Reconstructing the bytes requires no earlier versions or original file.
 
-The local history depth defaults to 30 and applies per document on save.
+The local history depth defaults to 10 and applies per document on save.
 The 2,000,000,000-byte budget counts unique stored payloads and 32 bytes per
 chunk reference. SQLite triggers update the total and release unreferenced
 content in the same transaction as the version change. Before replacing a
