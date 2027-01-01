@@ -522,7 +522,8 @@ to explore the other commands.
 3. Choose **Review manually**, or select a configured provider and approve
    sending excerpts for extraction. Open the review from the project inbox.
    Choose a filename to preview the document or a quote to verify a suggestion.
-   Correct a value or skip the document.
+   Select the attention count to jump to the first unresolved document, even
+   on a later page. Correct the value or skip the document.
 4. Check the projected totals and apply the selected changes together.
    **Current view** can differ from **Last review** because an edit can make
    a previously reviewed value stale. Manual corrections stay in place.
@@ -757,14 +758,15 @@ permissions. Existing snapshots stay readable in their original format until
 they expire. The upgrade also supports the change set and version history
 previews on schemas 8 and 9.
 
-The workflow feature adds project-owned tables at startup. It keeps protocol
-and schema 10. Use the matching service, desktop and CLI builds to open a
-workflow review. Existing projects start without workflows and sharing a
-workflow requires explicit opt-in.
+The workflow feature adds project-owned tables at startup and keeps protocol
+and schema 10. The published 0.10.0 build can read applied register values.
+To open a workflow review, use a matching service, desktop and CLI with
+workflow support. Existing projects start without workflows. Each workflow
+requires explicit opt-in for agent access.
 
-Older binaries cannot open the upgraded profile. To roll back, restore your
-pre-upgrade backup in a separate profile with the old binaries. Restoring
-the profile leaves filesystem moves in place.
+The 0.8.0 and 0.9.0 binaries cannot open a schema 10 profile. To roll back,
+restore your pre-upgrade backup in a separate profile with the old binaries.
+Restoring the profile leaves filesystem moves in place.
 
 To test the migration on macOS, build the CLI and run
 `bun scripts/desktop/verify-upgrade.ts /path/to/previous/rowbin [path-to-new-rowbin]`
