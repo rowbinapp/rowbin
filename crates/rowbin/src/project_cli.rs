@@ -40,7 +40,158 @@ pub struct Preview {
     options: Options,
 }
 #[derive(Subcommand)]
+pub enum Workflow {
+    /// List the project's saved workflows and last runs.
+    List { project: String },
+    /// Save a JSON definition (name, fields, required, prompt, kind, filter, view, shared). Use - for stdin.
+    Save {
+        project: String,
+        definition: String,
+        #[arg(long, requires = "version")]
+        edit: Option<String>,
+        #[arg(long, requires = "edit")]
+        version: Option<i64>,
+    },
+    /// Inspect a definition, its pending review and recent history.
+    Show { project: String, workflow: String },
+    /// Check changed inputs without sending excerpts to a model.
+    Preview {
+        project: String,
+        workflow: String,
+        #[arg(long)]
+        retry_skipped: bool,
+        #[arg(long)]
+        limit: Option<u64>,
+        #[arg(long)]
+        offset: Option<u64>,
+    },
+    /// Stage a batch for local review. Specify a provider to request extraction.
+    Run {
+        project: String,
+        workflow: String,
+        /// Token returned by preview.
+        #[arg(long)]
+        preview: String,
+        #[arg(long)]
+        retry_skipped: bool,
+        #[arg(long)]
+        provider: Option<String>,
+        #[arg(long, requires = "provider")]
+        model: Option<String>,
+    },
+    /// Inspect a pending run, stage corrections or explicitly skip rows.
+    Review {
+        project: String,
+        run: String,
+        /// JSON array of {file, values, skip} decisions. Use - for stdin.
+        #[arg(long, requires = "version", conflicts_with = "discard")]
+        changes: Option<String>,
+        #[arg(long, requires = "version")]
+        discard: bool,
+        #[arg(long)]
+        version: Option<i64>,
+        #[arg(long)]
+        limit: Option<u64>,
+        #[arg(long)]
+        offset: Option<u64>,
+    },
+    /// Apply all reviewed, unskipped changes together.
+    Apply {
+        project: String,
+        run: String,
+        #[arg(long)]
+        version: i64,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Delete a definition and its pending run. Reviewed records are preserved.
+    Delete {
+        project: String,
+        workflow: String,
+        #[arg(long)]
+        version: i64,
+        #[arg(long)]
+        confirm: bool,
+    },
+}
+impl Workflow {
+    fn request(&self) -> Result<Value> {
+        use Workflow::*;
+        Ok(match self {
+            List { project } => json!({"action":"workflows","project":project}),
+            Save {
+                project,
+                definition,
+                edit,
+                version,
+            } => {
+                json!({"action":"workflow_save","project":project,"definition":input(definition)?,"workflow":edit,"version":version})
+            }
+            Show { project, workflow } => {
+                json!({"action":"workflow_show","project":project,"workflow":workflow})
+            }
+            Preview {
+                project,
+                workflow,
+                retry_skipped,
+                limit,
+                offset,
+            } => {
+                json!({"action":"workflow_preview","project":project,"workflow":workflow,"retrySkipped":retry_skipped,"limit":limit,"offset":offset})
+            }
+            Run {
+                project,
+                workflow,
+                preview,
+                retry_skipped,
+                provider,
+                model,
+            } => {
+                let mut p = json!({"action":"workflow_run","project":project,"workflow":workflow,"preview":preview,"retrySkipped":retry_skipped});
+                if provider.is_some() {
+                    p["op"] = json!("start");
+                    p["mode"] = json!("projectWorkflow");
+                    p["provider"] = json!(provider);
+                    p["model"] = json!(model);
+                }
+                p
+            }
+            Review {
+                project,
+                run,
+                changes,
+                discard,
+                version,
+                limit,
+                offset,
+            } => {
+                json!({"action":"workflow_review","project":project,"run":run,"changes":changes.as_deref().map(input).transpose()?,"version":version,"discard":discard,"limit":limit,"offset":offset})
+            }
+            Apply {
+                project,
+                run,
+                version,
+                confirm,
+            } => {
+                json!({"action":"workflow_apply","project":project,"run":run,"version":version,"confirm":confirm})
+            }
+            Delete {
+                project,
+                workflow,
+                version,
+                confirm,
+            } => {
+                json!({"action":"workflow_delete","project":project,"workflow":workflow,"version":version,"confirm":confirm})
+            }
+        })
+    }
+}
+
+#[derive(Subcommand)]
 pub enum Project {
+    /// Reuse a reviewed register on new and changed documents.
+    #[command(subcommand)]
+    Workflow(Workflow),
     /// Inspect a count or sum with included and excluded records (field IDs).
     Calculation {
         project: String,
@@ -300,6 +451,7 @@ impl Project {
     pub fn request(&self) -> Result<Value> {
         use Project::*;
         let mut p=match self{
+            Workflow(command)=>command.request()?,
             Calculation{project,slice,value,group,category,page,project_version,epoch}=>slice.apply(page.apply(json!({"action":"calculation","project":project,"projectVersion":project_version,"epoch":epoch,"value":value,"group":group,"category":category}))),
             List=>json!({"action":"list"}),
             Create{name,root,exclude,languages,..}=>{

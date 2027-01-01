@@ -19,7 +19,14 @@ pub fn prepare(store: &Store, mut p: Value, resume: bool) -> Result<Value> {
             "Shorten your request to 12,000 bytes"
         );
     }
-    if !resume {
+    if mode == "projectWorkflow" {
+        workflows::bind(store, &proj, &mut p)?;
+        if array(&p, "files")?.is_empty() {
+            p["projectScope"] = json!(proj.scope());
+            p["projectName"] = json!(proj.name);
+            return Ok(p);
+        }
+    } else if !resume {
         if p["skill"].as_str().is_some_and(|s| !s.is_empty()) && mode != "projectBatch" {
             let instructions = crate::agent::selected_skill(&p);
             ensure!(!instructions.is_empty(), "Choose an enabled skill");
@@ -65,6 +72,7 @@ pub async fn execute(job: &Job) -> Result<Value> {
         "projectChat" => chat(job).await,
         "projectExtract" | "projectEnrich" => extraction::preview(job, &job.request, None).await,
         "projectBatch" => extraction::batch(job).await,
+        "projectWorkflow" => workflows::extract(job).await,
         _ => bail!("Unknown project operation"),
     }
 }

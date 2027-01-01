@@ -7,6 +7,7 @@ pub(crate) mod files;
 mod index;
 mod page;
 mod records;
+mod workflows;
 
 use crate::store::{Store, now, required, uid};
 use crate::workspace::{Authorization, Index, Session};
@@ -21,6 +22,8 @@ use std::{
 pub use agent::{execute, prepare};
 pub(crate) use extraction::amounts;
 pub use index::Indexer;
+pub(crate) use workflows::check_idle as check_workflow_idle;
+pub(crate) use workflows::revoke as revoke_workflows;
 
 // Runs inside the workspace upgrade transaction. The full text index is
 // derived from passages. A cascading file removal also removes its FTS data.
@@ -69,7 +72,7 @@ pub fn migrate(db: &Connection) -> Result<()> {
       file TEXT,field TEXT,action TEXT NOT NULL,detail TEXT NOT NULL,created INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS project_activity ON project_history(project,seq);
     UPDATE projects SET state='queued',scan=max(1,scan) WHERE paused=0;")?;
-    Ok(())
+    workflows::migrate(db)
 }
 
 #[derive(Clone)]
@@ -324,7 +327,7 @@ fn details(db: &Connection, id: &str) -> Result<Value> {
     out["layout"] = proj.layout;
     out["pending"] = json!(crate::store::json_rows(
         db,
-        "SELECT json_object('id',id,'kind',kind,'created',created,'title',json_extract(data,'$.title'),'documents',json_array_length(data,'$.files')) FROM project_plans WHERE project=? ORDER BY created",
+        "SELECT json_object('id',id,'kind',kind,'created',created,'title',json_extract(data,'$.title'),'documents',json_array_length(data,'$.files'),'runVersion',json_extract(data,'$.version')) FROM project_plans WHERE project=? ORDER BY created",
         [id]
     )?);
     Ok(out)
@@ -389,6 +392,7 @@ fn configure(store: &Store, p: &Value, indexer: &Indexer) -> Result<Value> {
     tx.execute("UPDATE projects SET name=?,roots=?,ignored=?,layout=?,version=version+1,epoch=epoch+1,scan=max(scan,?),state=CASE WHEN paused=1 THEN 'paused' ELSE 'queued' END WHERE id=?",
         params![name,json!(next.roots).to_string(),json!(next.ignored).to_string(),next.layout.to_string(),if rebuild{2}else{1},id])?;
     if scope || rebuild {
+        workflows::discard_pending(&tx, id)?;
         tx.execute("DELETE FROM project_plans WHERE project=?", [id])?;
         records::links(&tx, &next, None, None)?;
     }
@@ -524,7 +528,11 @@ pub fn dispatch(store: &Store, indexer: &Indexer, p: &Value) -> Result<Value> {
                         | "query"
                         | "createView"
                         | "updatePage"
-                ) || (p["share"].is_string() && matches!(action, "layout" | "manual"))),
+                ) || (p["share"].is_string()
+                    && matches!(
+                        action,
+                        "layout" | "manual" | "workflows" | "workflow_preview" | "workflow_propose"
+                    ))),
             "This operation requires the local workspace"
         );
         check_access(store, p)?;
@@ -579,6 +587,9 @@ pub fn dispatch(store: &Store, indexer: &Indexer, p: &Value) -> Result<Value> {
              ORDER BY id=?2 DESC,name COLLATE NOCASE,path LIMIT 501",
             params![id,p["file"].as_str(),p["filter"].as_str().unwrap_or("")])?)),
         "layout"=>page::save(store,p),
+        "workflow_defaults"=>workflows::defaults(&*store.db()?,&proj),
+        "workflows" | "workflow_save" | "workflow_show" | "workflow_delete" | "workflow_preview" |
+        "workflow_run" | "workflow_propose" | "workflow_review" | "workflow_apply" => workflows::handle(store, &proj, p),
         "plan"=>page::plan(&*store.db()?,&proj,required(p,"plan")?),
         "decide"=>page::decide(store,p),
         "createView"|"updatePage"=>page::propose(store,p),

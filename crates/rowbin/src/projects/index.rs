@@ -153,6 +153,15 @@ pub(super) fn current(store: &Store, proj: &Project, id: &str, revision: &str) -
     let source = Source::load(&*store.db()?, proj, id, revision)?;
     source.check(proj)
 }
+pub(super) fn check_source(
+    db: &Connection,
+    proj: &Project,
+    id: &str,
+    revision: &str,
+) -> Result<()> {
+    Source::load(db, proj, id, revision)?.check(proj)?;
+    Ok(())
+}
 /// Recheck a linked spreadsheet while the decision is being committed, so
 /// a refresh cannot swap out the evidence between validation and approval.
 pub(super) fn check_link(db: &Connection, proj: &Project, suggestion: &Value) -> Result<()> {

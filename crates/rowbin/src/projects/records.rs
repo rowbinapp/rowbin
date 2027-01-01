@@ -133,7 +133,7 @@ pub(super) fn propose(db: &Connection, file: &str, field: &str, proposal: &Value
        params![file,field,proposal.to_string()])?;
     Ok(())
 }
-fn row_status(row: &Value) -> &str {
+pub(super) fn row_status(row: &Value) -> &str {
     let state = row["state"].as_str().unwrap_or("error");
     if state != "ready" {
         return state;
@@ -358,11 +358,12 @@ fn select_rows(mut result: Vec<Value>, p: &Value, view: &Value, has_fields: bool
     }
     result
 }
-pub(super) fn read(store: &Store, proj: &Project, p: &Value) -> Result<Value> {
-    let v = view(proj, p)?;
-    let limit = p["limit"].as_u64().unwrap_or(100).clamp(1, 500) as usize;
-    let offset = p["offset"].as_u64().unwrap_or(0).min(50000) as usize;
-    let records = unfiltered(store, proj, p)?;
+pub(super) fn summary(
+    proj: &Project,
+    records: &[Value],
+    v: &Value,
+    p: &Value,
+) -> Result<(Value, Value, usize)> {
     let mut sums = json!({});
     let mut pending_sums = json!({});
     let mut pending = 0;
@@ -375,7 +376,7 @@ pub(super) fn read(store: &Store, proj: &Project, p: &Value) -> Result<Value> {
             .collect();
         let mut included = vec![BTreeMap::<String, f64>::new(); fields.len()];
         let mut excluded = included.clone();
-        for row in &records {
+        for row in records {
             let (section, _, _) = calculation::issue(proj, row, &v["filters"], &filter, &p["kind"]);
             if section == "filtered" {
                 continue;
@@ -403,6 +404,14 @@ pub(super) fn read(store: &Store, proj: &Project, p: &Value) -> Result<Value> {
             pending_sums[key] = json!(excluded[i]);
         }
     }
+    Ok((sums, pending_sums, pending))
+}
+pub(super) fn read(store: &Store, proj: &Project, p: &Value) -> Result<Value> {
+    let v = view(proj, p)?;
+    let limit = p["limit"].as_u64().unwrap_or(100).clamp(1, 500) as usize;
+    let offset = p["offset"].as_u64().unwrap_or(0).min(50000) as usize;
+    let records = unfiltered(store, proj, p)?;
+    let (sums, pending_sums, pending) = summary(proj, &records, &v, p)?;
     let all = select_rows(records, p, &v, !proj.fields().is_empty());
     let total = all.len();
     let count = all.iter().filter(|r| r["state"] != "missing").count();
@@ -523,7 +532,7 @@ pub(super) fn validate_lookup(db: &Connection, proj: &Project, config: &Value) -
     lookup(db, proj, config)?;
     Ok(())
 }
-fn matches_for(
+pub(super) fn matches_for(
     db: &Connection,
     proj: &Project,
     config: &Value,
@@ -563,6 +572,22 @@ fn matches_for(
     Ok((sheet.revision, matches))
 }
 
+pub(super) fn link_candidate(
+    index: &HashMap<String, Value>,
+    value: &str,
+    source: &str,
+    version: &str,
+    rev: &str,
+) -> Value {
+    let mut proposal=index.get(&value.trim().to_lowercase()).cloned().unwrap_or_else(||json!({"state":"missing","reason":
+                if version.starts_with("Unavailable:"){version}else if value.is_empty(){"Choose a key for this record"}else{"No row matches this key"}}));
+    proposal["revision"] = json!(rev);
+    proposal["key"] = json!(value);
+    proposal["source"] = json!(source);
+    proposal["sourceRevision"] = json!(version);
+    proposal
+}
+
 /// A reviewed key or a changed reference table can suggest a new value.
 /// A changed non-key column leaves the match intact. Unchanged matches get
 /// a fresh source reference without creating spurious prompts.
@@ -576,7 +601,7 @@ pub(super) fn links(
     refresh_links(db, proj, targets.as_ref(), changed)
 }
 
-fn refresh_links(
+pub(super) fn refresh_links(
     db: &Connection,
     proj: &Project,
     targets: Option<&HashSet<&str>>,
@@ -637,8 +662,8 @@ fn refresh_links(
                     matches_for(db, proj, config)?.1
                 });
             }
-            let mut proposal=index.as_ref().unwrap().get(&value.trim().to_lowercase()).cloned().unwrap_or_else(||json!({"state":"missing","reason":
-                if version.starts_with("Unavailable:"){version.as_str()}else if value.is_empty(){"Choose a key for this record"}else{"No row matches this key"}}));
+            let mut proposal =
+                link_candidate(index.as_ref().unwrap(), &value, source, &version, &rev);
             // Ignore unrelated edits elsewhere on the sheet. Keep a rejection
             // dismissed, and refresh the evidence of an unchanged match.
             let fingerprint = crate::store::hash(
@@ -658,10 +683,6 @@ fn refresh_links(
             );
             db.execute("INSERT INTO link_checks(file,field,signature) VALUES(?,?,?) ON CONFLICT(file,field) DO UPDATE SET signature=excluded.signature",
                 params![id,column,format!("{stamp}:{fingerprint}")])?;
-            proposal["revision"] = json!(rev);
-            proposal["key"] = json!(value);
-            proposal["source"] = json!(source);
-            proposal["sourceRevision"] = json!(version);
             if previous.is_some_and(|(_, old)| old == fingerprint) {
                 db.execute("UPDATE project_cells SET
                     accepted=CASE WHEN accepted IS NOT NULL AND json_extract(accepted,'$.superseded') IS NOT 1 THEN json_set(accepted,'$.sourceRevision',?1,'$.evidence.revision',?1) ELSE accepted END,
