@@ -1,6 +1,7 @@
 @import "./register.css";
 @import "./dialogs.css";
 @import "./blocks.css";
+@import "./workflows.css";
 
 /* Shared visual language for the Mac sidebar, project shelf and page tabs. */
 :root {
